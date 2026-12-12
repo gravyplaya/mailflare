@@ -20,6 +20,7 @@ const ERROR_KEYS: Record<AuthErrorCode, TranslationKey> = {
 	account_disabled: "authError.accountDisabled",
 	passkey_cancelled: "authError.passkeyCancelled",
 	code_mismatch: "authError.codeMismatch",
+	code_skew: "authError.codeSkew",
 	invalid_credentials: "authError.invalidCredentials",
 	password_incorrect: "authError.passwordIncorrect",
 	invalid_request: "authError.invalidRequest",

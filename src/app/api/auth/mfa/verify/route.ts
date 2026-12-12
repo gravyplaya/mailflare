@@ -8,7 +8,7 @@ import { readJsonBody } from "@/lib/http/request";
 import { RequestBodyTooLargeError } from "@/lib/http/errors";
 import { recordAuthActivity } from "@/lib/auth/activity";
 import { consumeLoginChallenge, getLoginChallengeUserId } from "@/lib/auth/login-challenge";
-import { verifySecondFactor } from "@/lib/auth/mfa";
+import { totpFailureCode, verifySecondFactor } from "@/lib/auth/mfa";
 import { clearSecondFactorAttempt, reserveSecondFactorAttempt } from "@/lib/auth/second-factor-attempts";
 import { completeLogin } from "@/lib/auth/login-response";
 import { authError } from "@/lib/http/auth-error";
@@ -40,7 +40,10 @@ export async function POST(request: Request) {
 	const attempt = await reserveSecondFactorAttempt(env, user.id, request);
 	if (!attempt) return authError("rate_limited", 429, { "Retry-After": "900" });
 	const method = await verifySecondFactor(env, user, parsed.data.code);
-	if (!method) return authError("code_mismatch", 401);
+	if (!method) {
+		// A code that matches nothing nearby is wrong; one a few steps out points at the device's clock.
+		return authError(user.totpEnabled ? await totpFailureCode(user, parsed.data.code) : "code_mismatch", 401);
+	}
 	await clearSecondFactorAttempt(env, attempt);
 	if (!(await consumeLoginChallenge(env, parsed.data.challengeToken))) {
 		return authError("passkey_expired", 401);

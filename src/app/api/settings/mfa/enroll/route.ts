@@ -19,5 +19,6 @@ export async function POST(request: Request) {
 	if (!(await authorizeSecurityChange(env, auth.user, getSessionTokenFromRequestHeaders(request), parsed.data, "mfa.enroll"))) {
 		return authError("verification_failed", 401);
 	}
+	// The pending secret is reused across attempts, so this call only writes when there is nothing pending yet.
 	return NextResponse.json(await beginMfaEnrollment(env, auth.user), { headers: { "Cache-Control": "no-store" } });
 }

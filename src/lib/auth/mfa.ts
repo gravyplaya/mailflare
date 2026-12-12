@@ -5,7 +5,7 @@ import { mfaRecoveryCodes, users } from "@/db/schema";
 import { getBranding } from "@/lib/branding/service";
 import { consumeRecoveryCode, countUnusedRecoveryCodes, issueRecoveryCodes } from "@/lib/auth/recovery-codes";
 import { deleteUserSessions } from "@/lib/auth/session";
-import { buildOtpauthUrl, generateTotpSecret, matchTotpStep } from "@/lib/auth/totp";
+import { buildOtpauthUrl, generateTotpSecret, matchTotpStep, totpDrift } from "@/lib/auth/totp";
 import type { MfaEnrollment, MfaStatus } from "@/lib/auth/mfa-types";
 
 export async function getMfaStatus(env: CloudflareEnv, user: { id: string; totpEnabled: boolean; totpConfirmedAt: Date | null }): Promise<MfaStatus> {
@@ -17,14 +17,23 @@ export async function getMfaStatus(env: CloudflareEnv, user: { id: string; totpE
 }
 
 /**
- * Start enrolment: a fresh secret is stored but not yet trusted. It only
- * becomes the account's second factor once `confirmMfaEnrollment` sees a
- * code generated from it, which proves the authenticator has it.
+ * Start enrolment: a secret is stored but not yet trusted. It only becomes
+ * the account's second factor once `confirmMfaEnrollment` sees a code
+ * generated from it, which proves the authenticator has it.
+ *
+ * A secret that is already pending is reused rather than replaced. Rotating
+ * it on every attempt made retries impossible: the entry the user had already
+ * added to their authenticator stopped matching the moment they proved their
+ * identity again, so each new attempt failed with a key that could never
+ * verify.
  */
-export async function beginMfaEnrollment(env: CloudflareEnv, user: { id: string; email: string }): Promise<MfaEnrollment> {
+export async function beginMfaEnrollment(env: CloudflareEnv, user: { id: string; email: string; totpSecret: string | null; totpEnabled: boolean }): Promise<MfaEnrollment> {
 	const db = getDb(env);
-	const secret = generateTotpSecret();
-	await db.update(users).set({ totpSecret: secret, totpEnabled: false, totpConfirmedAt: null, totpLastStep: null }).where(eq(users.id, user.id));
+	// The caller refuses accounts whose factor is already on, so a stored secret can only be pending.
+	const secret = user.totpSecret ?? generateTotpSecret();
+	if (secret !== user.totpSecret) {
+		await db.update(users).set({ totpSecret: secret, totpEnabled: false, totpConfirmedAt: null, totpLastStep: null }).where(eq(users.id, user.id));
+	}
 	const { appName } = await getBranding(env);
 	const otpauthUrl = buildOtpauthUrl({ issuer: appName, account: user.email, secret });
 	const qrSvg = await QRCode.toString(otpauthUrl, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
@@ -102,4 +111,13 @@ export async function verifySecondFactor(
 	// second factor for an account that never enrolled TOTP.
 	if (user.totpEnabled && (await consumeRecoveryCode(env, user.id, code))) return "recovery";
 	return null;
+}
+
+/**
+ * Why a TOTP code failed: `code_skew` when it matches a step just outside the accepted window, which points at the
+ * device's clock rather than a wrong key, else `code_mismatch`.
+ */
+export async function totpFailureCode(user: { totpSecret: string | null }, code: string): Promise<"code_skew" | "code_mismatch"> {
+	if (user.totpSecret && (await totpDrift(user.totpSecret, code)) !== null) return "code_skew";
+	return "code_mismatch";
 }
