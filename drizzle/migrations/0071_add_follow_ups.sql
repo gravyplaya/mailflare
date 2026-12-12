@@ -1,4 +1,4 @@
-CREATE TABLE `follow_ups` (
+CREATE TABLE IF NOT EXISTS `follow_ups` (
 	`id` text PRIMARY KEY NOT NULL,
 	`message_id` text NOT NULL,
 	`user_id` text NOT NULL,
@@ -9,8 +9,8 @@ CREATE TABLE `follow_ups` (
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `follow_ups_message_idx` ON `follow_ups` (`message_id`);
+CREATE UNIQUE INDEX IF NOT EXISTS `follow_ups_message_idx` ON `follow_ups` (`message_id`);
 --> statement-breakpoint
-CREATE INDEX `follow_ups_status_due_idx` ON `follow_ups` (`status`,`due_at`);
+CREATE INDEX IF NOT EXISTS `follow_ups_status_due_idx` ON `follow_ups` (`status`,`due_at`);
 --> statement-breakpoint
-CREATE INDEX `follow_ups_user_status_idx` ON `follow_ups` (`user_id`,`status`);
+CREATE INDEX IF NOT EXISTS `follow_ups_user_status_idx` ON `follow_ups` (`user_id`,`status`);

@@ -315,6 +315,32 @@
       ]
     },
     {
+      "name": "0008_large_namor.sql",
+      "statements": [
+        "CREATE TABLE `linked_accounts` (\n\t`id` varchar(191) NOT NULL,\n\t`user_id` varchar(191) NOT NULL,\n\t`mailbox_id` varchar(191) NOT NULL,\n\t`provider` varchar(64) NOT NULL DEFAULT 'gmail',\n\t`connected_account_id` varchar(191) NOT NULL,\n\t`email_address` longtext,\n\t`destination` longtext NOT NULL DEFAULT ('system:inbox'),\n\t`enabled` boolean NOT NULL DEFAULT true,\n\t`sync_cursor` longtext,\n\t`last_synced_at` bigint,\n\t`last_error` longtext,\n\t`created_at` bigint NOT NULL,\n\tCONSTRAINT `linked_accounts_id` PRIMARY KEY(`id`),\n\tCONSTRAINT `linked_accounts_provider_account_idx` UNIQUE(`provider`,`connected_account_id`)\n);",
+        "CREATE TABLE `linked_calendars` (\n\t`id` varchar(191) NOT NULL,\n\t`user_id` varchar(191) NOT NULL,\n\t`connected_account_id` varchar(191) NOT NULL,\n\t`calendar_id` varchar(191) NOT NULL DEFAULT 'primary',\n\t`calendar_summary` longtext,\n\t`sync_token` longtext,\n\t`last_synced_at` bigint,\n\t`last_error` longtext,\n\t`created_at` bigint NOT NULL,\n\tCONSTRAINT `linked_calendars_id` PRIMARY KEY(`id`),\n\tCONSTRAINT `linked_calendars_account_calendar_idx` UNIQUE(`connected_account_id`,`calendar_id`)\n);",
+        "CREATE TABLE `muted_threads` (\n\t`id` varchar(191) NOT NULL,\n\t`user_id` varchar(191) NOT NULL,\n\t`mailbox_id` varchar(191) NOT NULL,\n\t`thread_id` varchar(512) NOT NULL,\n\t`auto_archive` boolean NOT NULL DEFAULT false,\n\t`created_at` bigint NOT NULL,\n\tCONSTRAINT `muted_threads_id` PRIMARY KEY(`id`),\n\tCONSTRAINT `muted_threads_mailbox_thread_idx` UNIQUE(`mailbox_id`,`thread_id`)\n);",
+        "ALTER TABLE `calendar_events` ADD `source` longtext DEFAULT ('local') NOT NULL;",
+        "ALTER TABLE `calendar_events` ADD `external_ref` varchar(191);",
+        "ALTER TABLE `calendar_events` ADD `source_label` longtext;",
+        "ALTER TABLE `calendar_events` ADD `ical_uid` longtext;",
+        "ALTER TABLE `contacts` ADD `priority` boolean DEFAULT false NOT NULL;",
+        "ALTER TABLE `contacts` ADD `approved` boolean DEFAULT false NOT NULL;",
+        "ALTER TABLE `messages` ADD `done` boolean DEFAULT false NOT NULL;",
+        "ALTER TABLE `users` ADD `ai_spam_protection_enabled` boolean DEFAULT true NOT NULL;",
+        "ALTER TABLE `users` ADD `gatekeeper_enabled` boolean DEFAULT false NOT NULL;",
+        "ALTER TABLE `calendar_events` ADD CONSTRAINT `calendar_events_external_ref_idx` UNIQUE(`external_ref`);",
+        "ALTER TABLE `linked_accounts` ADD CONSTRAINT `linked_accounts_user_id_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE cascade ON UPDATE no action;",
+        "ALTER TABLE `linked_accounts` ADD CONSTRAINT `linked_accounts_mailbox_id_mailboxes_id_fk` FOREIGN KEY (`mailbox_id`) REFERENCES `mailboxes`(`id`) ON DELETE cascade ON UPDATE no action;",
+        "ALTER TABLE `linked_calendars` ADD CONSTRAINT `linked_calendars_user_id_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE cascade ON UPDATE no action;",
+        "ALTER TABLE `muted_threads` ADD CONSTRAINT `muted_threads_user_id_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE cascade ON UPDATE no action;",
+        "ALTER TABLE `muted_threads` ADD CONSTRAINT `muted_threads_mailbox_id_mailboxes_id_fk` FOREIGN KEY (`mailbox_id`) REFERENCES `mailboxes`(`id`) ON DELETE cascade ON UPDATE no action;",
+        "CREATE INDEX `linked_accounts_user_idx` ON `linked_accounts` (`user_id`);",
+        "CREATE INDEX `linked_accounts_mailbox_idx` ON `linked_accounts` (`mailbox_id`);",
+        "CREATE INDEX `muted_threads_user_idx` ON `muted_threads` (`user_id`);"
+      ]
+    },
+    {
       "name": "0009_calendar_invitations.sql",
       "statements": [
         "ALTER TABLE `calendar_events` ADD `response_status` text;",

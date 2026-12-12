@@ -32,6 +32,16 @@ ALTER TABLE "calendar_events" ADD COLUMN "reminder_minutes" bigint;
 --> statement-breakpoint
 ALTER TABLE "calendar_events" ADD COLUMN "last_reminded_start" bigint;
 --> statement-breakpoint
+ALTER TABLE "calendar_events" ADD COLUMN "source" text DEFAULT 'local' NOT NULL;
+--> statement-breakpoint
+ALTER TABLE "calendar_events" ADD COLUMN "external_ref" text;
+--> statement-breakpoint
+ALTER TABLE "calendar_events" ADD COLUMN "source_label" text;
+--> statement-breakpoint
+ALTER TABLE "calendar_events" ADD COLUMN "ical_uid" text;
+--> statement-breakpoint
+CREATE UNIQUE INDEX "calendar_events_external_ref_idx" ON "calendar_events" USING btree ("external_ref");
+--> statement-breakpoint
 ALTER TABLE "calendar_events" ADD COLUMN "response_status" text;
 --> statement-breakpoint
 ALTER TABLE "calendar_events" ADD COLUMN "invite_message_id" text;

@@ -33,6 +33,16 @@ ALTER TABLE `calendar_events` ADD `reminder_minutes` bigint;
 --> statement-breakpoint
 ALTER TABLE `calendar_events` ADD `last_reminded_start` bigint;
 --> statement-breakpoint
+ALTER TABLE `calendar_events` ADD `source` longtext DEFAULT ('local') NOT NULL;
+--> statement-breakpoint
+ALTER TABLE `calendar_events` ADD `external_ref` varchar(191);
+--> statement-breakpoint
+ALTER TABLE `calendar_events` ADD `source_label` longtext;
+--> statement-breakpoint
+ALTER TABLE `calendar_events` ADD `ical_uid` longtext;
+--> statement-breakpoint
+ALTER TABLE `calendar_events` ADD CONSTRAINT `calendar_events_external_ref_idx` UNIQUE(`external_ref`);
+--> statement-breakpoint
 ALTER TABLE `calendar_events` ADD `response_status` text;
 --> statement-breakpoint
 ALTER TABLE `calendar_events` ADD `invite_message_id` text;

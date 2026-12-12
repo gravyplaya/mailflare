@@ -49,7 +49,7 @@ CREATE TABLE `messages` (
 	`snippet` text,
 	`status` text DEFAULT 'received' NOT NULL,
 	`thread_id` text,
-	`created_at` integer NOT NULL, `read` integer DEFAULT false NOT NULL, `folder_id` text REFERENCES `folders`(`id`) ON DELETE set null, `snoozed_until` integer, `starred` integer DEFAULT false NOT NULL, `text_body` text, `html_body` text, `raw_r2_key` text, `cc_addr` text, `bcc_addr` text, `in_reply_to` text, `references_header` text, `spam_score` integer, `spam_verdict` text, `spam_signals` text, `spam_analyzed_at` integer, `spam_analysis_error` text, `trashed_at` integer, `reply_to` text, `has_unsubscribe` integer DEFAULT false NOT NULL, `invite_response` text, `private_draft` integer DEFAULT false NOT NULL, `category` text, `sender_address` text,
+	`created_at` integer NOT NULL, `read` integer DEFAULT false NOT NULL, `folder_id` text REFERENCES `folders`(`id`) ON DELETE set null, `snoozed_until` integer, `starred` integer DEFAULT false NOT NULL, `text_body` text, `html_body` text, `raw_r2_key` text, `cc_addr` text, `bcc_addr` text, `in_reply_to` text, `references_header` text, `spam_score` integer, `spam_verdict` text, `spam_signals` text, `spam_analyzed_at` integer, `spam_analysis_error` text, `trashed_at` integer, `done` integer NOT NULL DEFAULT 0, `reply_to` text, `has_unsubscribe` integer DEFAULT false NOT NULL, `invite_response` text, `private_draft` integer DEFAULT false NOT NULL, `category` text, `sender_address` text,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`mailbox_id`) REFERENCES `mailboxes`(`id`) ON UPDATE no action ON DELETE set null
 )
@@ -301,12 +301,6 @@ CREATE INDEX `messages_trashed_at_idx` ON `messages` (`trashed_at`)
 --> statement-breakpoint
 CREATE INDEX `jmap_changes_mailbox_seq_idx` ON `jmap_changes` (`mailbox_id`,`seq`)
 --> statement-breakpoint
-CREATE UNIQUE INDEX `follow_ups_message_idx` ON `follow_ups` (`message_id`)
---> statement-breakpoint
-CREATE INDEX `follow_ups_status_due_idx` ON `follow_ups` (`status`,`due_at`)
---> statement-breakpoint
-CREATE INDEX `follow_ups_user_status_idx` ON `follow_ups` (`user_id`,`status`)
---> statement-breakpoint
 CREATE INDEX `messages_conv_cover_idx` ON `messages` (`mailbox_id`, `status`, coalesce(`thread_id`, `id`), `created_at`, `id`, `snoozed_until`)
 --> statement-breakpoint
 CREATE INDEX `mailbox_access_created_by_idx` ON `mailbox_access` (`created_by_user_id`)
@@ -322,6 +316,12 @@ CREATE INDEX `conversation_notes_mailbox_thread_idx` ON `conversation_notes` (`m
 CREATE INDEX `conversation_notes_message_idx` ON `conversation_notes` (`message_id`)
 --> statement-breakpoint
 CREATE INDEX `conversation_notes_author_idx` ON `conversation_notes` (`author_user_id`)
+--> statement-breakpoint
+CREATE UNIQUE INDEX `follow_ups_message_idx` ON `follow_ups` (`message_id`)
+--> statement-breakpoint
+CREATE INDEX `follow_ups_status_due_idx` ON `follow_ups` (`status`,`due_at`)
+--> statement-breakpoint
+CREATE INDEX `follow_ups_user_status_idx` ON `follow_ups` (`user_id`,`status`)
 --> statement-breakpoint
 CREATE INDEX `message_action_undo_claims_expires_idx` ON `message_action_undo_claims` (`expires_at`)
 --> statement-breakpoint

@@ -463,6 +463,8 @@ CREATE INDEX "conversation_notes_message_idx" ON "conversation_notes" USING btre
 --> statement-breakpoint
 CREATE INDEX "conversation_notes_author_idx" ON "conversation_notes" USING btree ("author_user_id");
 --> statement-breakpoint
+ALTER TABLE "messages" ADD COLUMN "done" boolean DEFAULT false NOT NULL;
+--> statement-breakpoint
 ALTER TABLE "messages" ADD COLUMN "invite_response" text;
 --> statement-breakpoint
 CREATE TABLE "message_action_undo_claims" (

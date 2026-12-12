@@ -11,7 +11,7 @@ CREATE TABLE `calendar_events` (
 	`ends_at` integer NOT NULL,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL
-, `color` text NOT NULL DEFAULT 'blue', `repeat` text NOT NULL DEFAULT 'none', `repeat_until` integer, `repeat_days` text NOT NULL DEFAULT '[]', `repeat_anchor_day` integer, `excluded_occurrences` text NOT NULL DEFAULT '[]', `time_zone` text, `reminder_minutes` integer, `last_reminded_start` integer, `response_status` text, `invite_message_id` text, `attendee_responses` text, `invite_sender` text, `invite_sequence` integer, `repeat_interval` integer NOT NULL DEFAULT 1, `repeat_weekday` integer, `repeat_week` integer, `event_sequence` integer NOT NULL DEFAULT 0, `rrule` text, `recurrence_id` integer, `dav_object_id` text, `all_day` integer DEFAULT false NOT NULL)
+, `color` text NOT NULL DEFAULT 'blue', `repeat` text NOT NULL DEFAULT 'none', `repeat_until` integer, `repeat_days` text NOT NULL DEFAULT '[]', `repeat_anchor_day` integer, `excluded_occurrences` text NOT NULL DEFAULT '[]', `time_zone` text, `source` text DEFAULT 'local' NOT NULL, `external_ref` text, `ical_uid` text, `source_label` text, `reminder_minutes` integer, `last_reminded_start` integer, `response_status` text, `invite_message_id` text, `attendee_responses` text, `invite_sender` text, `invite_sequence` integer, `repeat_interval` integer NOT NULL DEFAULT 1, `repeat_weekday` integer, `repeat_week` integer, `event_sequence` integer NOT NULL DEFAULT 0, `rrule` text, `recurrence_id` integer, `dav_object_id` text, `all_day` integer DEFAULT false NOT NULL)
 --> statement-breakpoint
 CREATE TABLE `calendar_event_overrides` (
 	`id` text PRIMARY KEY NOT NULL,
@@ -61,6 +61,8 @@ CREATE TABLE `dav_calendar_objects` (
 )
 --> statement-breakpoint
 CREATE INDEX `calendar_events_user_starts_idx` ON `calendar_events` (`user_id`, `starts_at`)
+--> statement-breakpoint
+CREATE UNIQUE INDEX `calendar_events_external_ref_idx` ON `calendar_events` (`external_ref`)
 --> statement-breakpoint
 CREATE INDEX `calendar_events_mailbox_idx` ON `calendar_events` (`mailbox_id`)
 --> statement-breakpoint

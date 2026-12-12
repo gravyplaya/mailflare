@@ -455,6 +455,8 @@ CREATE INDEX `conversation_notes_message_idx` ON `conversation_notes` (`message_
 --> statement-breakpoint
 CREATE INDEX `conversation_notes_author_idx` ON `conversation_notes` (`author_user_id`);
 --> statement-breakpoint
+ALTER TABLE `messages` ADD `done` boolean DEFAULT false NOT NULL;
+--> statement-breakpoint
 ALTER TABLE `messages` ADD `invite_response` text;
 --> statement-breakpoint
 CREATE TABLE `message_action_undo_claims` (
