@@ -21,6 +21,8 @@ import { readJsonObject } from "@mailflare/plugin-sdk/host/lib/http/request";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 import { ensureMeetingLink, findMeetingByRequest, holdMeetingInvites, type MeetingLink } from "@mailflare/plugin-sdk/host/lib/meetings/service";
 import { MeetingError, withJoinLine } from "@mailflare/plugin-sdk/host/lib/meetings/utils";
+import { changedEvent } from "../../../system/lib/calendar/sync-service";
+import { notifyCalendarSync } from "../../../system/lib/calendar/sync-notify";
 
 async function getHandler(request: Request) {
 	const env = getEnv();
@@ -111,6 +113,8 @@ async function postHandler(request: Request) {
 	const event = { id: eventId, userId: user.id, mailboxId: input.mailboxId ?? null, title: input.title.trim(), description, location: input.location?.trim() ?? "", attendees: JSON.stringify(attendees), color: normalizeCalendarColor(input.color), repeat, repeatDays: JSON.stringify(repeatDays), repeatAnchorDay: repeat === "monthly" && Number.isInteger(input.repeatAnchorDay) && input.repeatAnchorDay! >= 1 && input.repeatAnchorDay! <= 31 ? input.repeatAnchorDay : null, repeatInterval, repeatWeekday, repeatWeek, repeatUntil, allDay: input.allDay === true, eventSequence: 0, reminderMinutes: normalizeReminderMinutes(input.reminderMinutes), startsAt, endsAt };
 	const savedEvent = { ...event, timeZone: input.timeZone ? normalizeTimeZone(input.timeZone) : getRequestTimeZone(request, user.timeZone) };
 	await getDb(env).insert(calendarEvents).values(savedEvent);
+	// A sync plugin may add the new event to a linked external calendar.
+	await notifyCalendarSync(env, { action: "created", event: changedEvent(savedEvent) });
 	let inviteErrors: string[] = [];
 	// Invitations go out once the link is saved. After a failed room they wait for a retry, unless the caller said to go without.
 	const holdInvites = meetingFailure !== null && input.sendWithoutVideo !== true;

@@ -22,6 +22,8 @@ import { buildSplitAnnouncement } from "../../../../system/lib/calendar/split-an
 import { readJsonObject } from "@mailflare/plugin-sdk/host/lib/http/request";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 import { cancelMeetingForEvent } from "@mailflare/plugin-sdk/host/lib/meetings/service";
+import { changedEvent } from "../../../../system/lib/calendar/sync-service";
+import { notifyCalendarSync } from "../../../../system/lib/calendar/sync-notify";
 
 async function patchHandler(request: Request, { params }: CalendarEventRouteParams) {
 	const env = getEnv();
@@ -137,6 +139,8 @@ async function patchHandler(request: Request, { params }: CalendarEventRoutePara
 		return NextResponse.json(inviteErrors.length ? { ok: true, inviteErrors: [...new Set(inviteErrors)] } : { ok: true });
 	}
 	await db.update(calendarEvents).set({ title: event.title, description: event.description, location: event.location, attendees: event.attendees, color: event.color, repeat: event.repeat, repeatDays: event.repeatDays, repeatAnchorDay: event.repeatAnchorDay, repeatInterval: event.repeatInterval, repeatWeekday: event.repeatWeekday, repeatWeek: event.repeatWeek, repeatUntil: event.repeatUntil, rrule: event.rrule, allDay: event.allDay, ...(shifted ? { excludedOccurrences: shifted.excludedOccurrences } : {}), eventSequence: nextSequence, reminderMinutes: event.reminderMinutes, lastRemindedStart: null, timeZone, startsAt, endsAt, updatedAt: new Date() }).where(eq(calendarEvents.id, existing.id));
+	// A sync plugin passes an edit of an event it keeps in step on to the external calendar.
+	await notifyCalendarSync(env, { action: "updated", event: changedEvent(event) });
 	if (shifted?.moved) await shiftOverrides(db, user.id, existing.id, shifted.shift);
 	if (attendees.length && existing.mailboxId && input.from && !isInboundInvite) {
 		const overrides = (await db.select().from(calendarEventOverrides).where(eq(calendarEventOverrides.eventId, existing.id))).map((override) => ({ recurrenceId: new Date(override.occurrenceMs), startsAt: override.startsAt, endsAt: override.endsAt }));
@@ -168,6 +172,8 @@ async function deleteHandler(request: Request, { params }: CalendarEventRoutePar
 		if (existing.davObjectId === existing.id) await deleteOverridesFrom(db, user.id, existing.id, effectiveFrom);
 		return NextResponse.json({ ok: true });
 	}
+	// A sync plugin removes the external copy of an event it keeps in step.
+	await notifyCalendarSync(env, { action: "deleted", event: changedEvent(existing) });
 	await deleteSeriesRows(db, user.id, existing.id);
 	// The room goes with the event. Not being able to close it never stops the delete.
 	await cancelMeetingForEvent(env, user.id, existing.id).catch((cause) => console.error("Cancelling the meeting failed", cause));

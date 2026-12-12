@@ -120,8 +120,8 @@ test("a baseline is only recorded where the tables already exist", async () => {
 	const pending = await lib.getPendingPluginMigrations(db, "sqlite", opts());
 	assert.ok(pending.includes("plugin:app-calendar/0000_baseline"));
 	const applied = await lib.applyPluginMigrations(db, "sqlite", opts());
-	// Booking also creates `bookings` from its own numbered file; every other app only records its baseline.
-	assert.deepEqual(applied.sort(), [...apps.map((app) => `plugin:${app.id}/0000_baseline`), "plugin:app-booking/0001_bookings"].sort());
+	// Booking and Calendar sync also create a table from their own numbered file; every other app only records its baseline.
+	assert.deepEqual(applied.sort(), [...apps.map((app) => `plugin:${app.id}/0000_baseline`), "plugin:app-booking/0001_bookings", "plugin:app-calendar-sync/0001_calendar_sync_targets"].sort());
 	assert.deepEqual([...new Set(ledger(sqlite).map((row) => row.plugin_id))].sort(), apps.map((app) => app.id).sort());
 	assert.deepEqual(shape(sqlite, owned("app-calendar")), before);
 	assert.deepEqual(await lib.applyPluginMigrations(db, "sqlite", opts()), []);

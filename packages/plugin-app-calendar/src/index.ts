@@ -1,4 +1,4 @@
-import { definePlugin, type CalendarServiceV1 } from "@mailflare/plugin-sdk";
+import { definePlugin, type CalendarServiceV1, type CalendarSyncServiceV1 } from "@mailflare/plugin-sdk";
 
 
 /**
@@ -22,6 +22,15 @@ export default definePlugin({
 				bookEvents: async (env, event, guest, startsAt, endsAt) => (await import("./system/lib/calendar/booking-service")).createBookedCalendarEvents(env as CloudflareEnv, event, guest.name, guest.email, startsAt, endsAt, guest.otherEmails ?? [], guest.notes ?? ""),
 				cancelBookedEvents: async (env, event, guest, startsAt, endsAt) => (await import("./system/lib/calendar/booking-service")).cancelBookedCalendarEvents(env as CloudflareEnv, event, guest.name, startsAt, endsAt),
 			} satisfies CalendarServiceV1,
+			// What a sync plugin (a linked Google Calendar) uses to mirror that calendar's events here.
+			"calendar.sync.v1": {
+				upsertExternal: async (env, event) => (await import("./system/lib/calendar/sync-service")).upsertExternalEvent(env as CloudflareEnv, event),
+				getExternal: async (env, externalRef) => (await import("./system/lib/calendar/sync-service")).getExternalEvent(env as CloudflareEnv, externalRef),
+				removeExternal: async (env, externalRef) => (await import("./system/lib/calendar/sync-service")).removeExternalEvent(env as CloudflareEnv, externalRef),
+				listExternal: async (env, userId, source, from, to) => (await import("./system/lib/calendar/sync-service")).listExternalEvents(env as CloudflareEnv, userId, source, from, to),
+				excludeOccurrence: async (env, eventId, occurrenceMs) => (await import("./system/lib/calendar/sync-service")).excludeExternalOccurrence(env as CloudflareEnv, eventId, occurrenceMs),
+				linkLocal: async (env, eventId, link) => (await import("./system/lib/calendar/sync-service")).linkLocalEvent(env as CloudflareEnv, eventId, link),
+			} satisfies CalendarSyncServiceV1,
 		},
 		"app.jobs": [
 			{ id: "calendar-reminders", name: "Calendar reminders", schedule: "frequent", run: async ({ env, now }) => (await import("./system/lib/calendar/reminders")).runCalendarReminders(env as CloudflareEnv, now) },
