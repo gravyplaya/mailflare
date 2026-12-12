@@ -25,6 +25,17 @@ export type RestoreOptions = {
 	dropUnknownColumns?: boolean;
 	/** Keep this installation's plugin on/off states, except these ids, whose state comes from the backup. */
 	keepStates?: { useBackup: string[] };
+	/**
+	 * A backup read from storage instead of memory (`restore-stream.ts`). `scan` hands over every record, in document order,
+	 * each time it is called; `pluginStates` holds the records of that one small table, and takes the merged
+	 * rows when the installation keeps its own plugin states.
+	 */
+	stream?: {
+		scan: (visit: (table: string, row: DatabaseRecord) => Promise<void> | void) => Promise<void>;
+		pluginStates: DatabaseRecord[];
+		/** How many insert batches a table's records take, known from the first read. */
+		batches: (table: string) => number;
+	};
 };
 
 export type RestoreResult = { safetyBackupKey: string };

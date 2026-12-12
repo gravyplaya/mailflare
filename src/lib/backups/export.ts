@@ -5,6 +5,7 @@ import { isLaterTable, listBackupTables } from "./tables";
 import type { DatabaseDialect } from "@/db/dialect";
 import type { BackupTableGroupId, DatabaseBackupDocument, DatabaseBackupTable, DatabaseRecord, RestoreOptions, RestoreResult } from "./types";
 import { mergeLegacyMessageBodies } from "./utils";
+import { scanBackupStream, type BackupStreamHeader } from "./restore-stream";
 import { BACKUP_TABLE_GROUPS, getSelectedBackupTables } from "./table-groups";
 
 export const BACKUP_TABLES: DatabaseBackupTable[] = listBackupTables();
@@ -379,14 +380,21 @@ export async function restoreSafetyBackupRecords(db: D1Database, bucket: R2Bucke
 }
 
 async function applyDatabaseBackup(db: D1Database, content: ArrayBuffer, options: RestoreOptions, recoveringKey?: string): Promise<RestoreResult> {
-	const document = parseDatabaseBackup(content);
+	return applyDatabaseBackupDocument(db, parseDatabaseBackup(content), options, recoveringKey);
+}
+
+async function applyDatabaseBackupDocument(db: D1Database, document: DatabaseBackupDocument, options: RestoreOptions, recoveringKey?: string): Promise<RestoreResult> {
 	// Format 1 predates the drive group, so its writers could not have named its
 	// tables in includedTables; only format 2 documents must cover every group.
 	if (document.scope?.app && !options.onlyTables) throw new Error(`This backup holds only the data of one app (${document.scope.app}). Restore it as that app's section.`);
 	if (!document.scope?.app && document.includedTables && !groupsForDocumentVersion(document.version).every((group) => group.tables.some((table) => document.includedTables?.includes(table)))) throw new Error("This backup contains selected table groups only. Restore requires a backup that includes every table group.");
-	mergeLegacyMessageBodies(document);
-	fillMissingBackupTables(document);
-	validateDatabaseBackup(document);
+	// A streamed backup holds only record counts here: its records were checked one by one as they were counted
+	// (summarizeStoredBackup) and are brought up to date as they are read again.
+	if (!options.stream) {
+		mergeLegacyMessageBodies(document);
+		fillMissingBackupTables(document);
+		validateDatabaseBackup(document);
+	}
 	const dialect = dialectOf(db);
 	const existing = await listTableNames(db);
 	// Tables of an app that is switched off and has none (its data was removed) are skipped, with whatever the backup holds for them.
@@ -441,21 +449,28 @@ async function applyDatabaseBackup(db: D1Database, content: ArrayBuffer, options
 	// The installation keeps its own plugin on/off states unless the admin picked the backup's, item by item.
 	if (options.keepStates && restoreTables.includes("plugin_states") && existing.has("plugin_states")) {
 		const current = (await db.prepare("SELECT * FROM plugin_states").all<DatabaseRecord>()).results.map(toPortableRecord);
-		const fromBackup = document.tables.plugin_states ?? [];
+		const fromBackup = options.stream ? options.stream.pluginStates : (document.tables.plugin_states ?? []);
 		const taken = new Set(options.keepStates.useBackup);
 		const kept = current.filter((row) => !taken.has(String(row.plugin_id)));
 		const keptIds = new Set(kept.map((row) => String(row.plugin_id)));
 		const currentIds = new Set(current.map((row) => String(row.plugin_id)));
-		document.tables.plugin_states = [...kept, ...fromBackup.filter((row) => taken.has(String(row.plugin_id)) || (!keptIds.has(String(row.plugin_id)) && !currentIds.has(String(row.plugin_id))))];
+		const merged = [...kept, ...fromBackup.filter((row) => taken.has(String(row.plugin_id)) || (!keptIds.has(String(row.plugin_id)) && !currentIds.has(String(row.plugin_id))))];
+		if (options.stream) options.stream.pluginStates = merged;
+		else document.tables.plugin_states = merged;
 	}
 	// Every row of every table is checked now, while nothing has been deleted; building the statement is what rejects a bad row.
-	for (const table of restoreTables) {
+	if (options.stream) {
+		const restoring = new Set(restoreTables);
+		await options.stream.scan((table, row) => {
+			if (restoring.has(table)) createInsertStatement(db, dialect, table, row, columnsFor(table));
+		});
+	} else for (const table of restoreTables) {
 		const columns = columnsFor(table);
 		for (const row of document.tables[table] ?? []) createInsertStatement(db, dialect, table, row, columns);
 	}
 	if (options.maxQueries !== undefined) {
 		const safety = recoveringKey ? { own: 0, queries: 0 } : await estimateBackupQueries(db);
-		const inserts = restoreTables.reduce((total, table) => total + insertBatches(document.tables[table] ?? []).length, 0);
+		const inserts = restoreTables.reduce((total, table) => total + (options.stream ? options.stream.batches(table) : insertBatches(document.tables[table] ?? []).length), 0);
 		const teardown = restoreTables.length + 4;
 		// Table and column lookups above, the estimate itself and a margin for the audit entry that follows.
 		const total = 22 + safety.own + safety.queries + teardown + inserts;
@@ -486,13 +501,39 @@ async function applyDatabaseBackup(db: D1Database, content: ArrayBuffer, options
 		// Derived DAV state of the old data: the triggers rebuild the log as rows are restored, and a new epoch makes every
 		// client resync. Explicit because MySQL does not fire triggers for FK cascades, so the teardown above leaves stale rows there.
 		for (const table of ["dav_changes", "dav_sync_state"]) if (existing.has(table)) await db.prepare(`DELETE FROM ${table}`).run();
-		for (const table of restoreTables) {
-			const rows = document.tables[table] ?? [];
+		const insertChunk = async (table: DatabaseBackupTable, chunk: DatabaseRecord[]) => {
 			const columns = columnsFor(table);
-			for (const chunk of insertBatches(rows)) {
-				const statements = chunk.map((row) => createInsertStatement(db, dialect, table, row, columns));
-				// MySQL checks foreign keys per statement, so the batch suspends them for its own connection.
-				if (statements.length > 0) await db.batch(dialect === "mysql" ? [db.prepare("SET FOREIGN_KEY_CHECKS = 0"), ...statements, db.prepare("SET FOREIGN_KEY_CHECKS = 1")] : statements);
+			const statements = chunk.map((row) => createInsertStatement(db, dialect, table, row, columns));
+			// MySQL checks foreign keys per statement, so the batch suspends them for its own connection.
+			if (statements.length > 0) await db.batch(dialect === "mysql" ? [db.prepare("SET FOREIGN_KEY_CHECKS = 0"), ...statements, db.prepare("SET FOREIGN_KEY_CHECKS = 1")] : statements);
+		};
+		if (options.stream) {
+			// Records arrive in document order, which names a table after the tables its rows refer to.
+			const restoring = new Set(restoreTables.filter((table) => table !== "plugin_states"));
+			let open: DatabaseBackupTable | null = null;
+			let buffer: DatabaseRecord[] = [];
+			let bytes = 0;
+			const flush = async () => {
+				if (open && buffer.length) await insertChunk(open, buffer);
+				buffer = [];
+				bytes = 0;
+			};
+			await options.stream.scan(async (table, row) => {
+				if (!restoring.has(table)) return;
+				const size = approximateRowBytes(row);
+				if (table !== open || buffer.length >= INSERT_BATCH_STATEMENTS || bytes + size > INSERT_BATCH_BYTES) {
+					await flush();
+					open = table;
+				}
+				buffer.push(row);
+				bytes += size;
+			});
+			await flush();
+			// The plugin states were merged with this installation's own while nothing was deleted yet.
+			if (restoreTables.includes("plugin_states")) await insertChunk("plugin_states", options.stream.pluginStates);
+		} else {
+			for (const table of restoreTables) {
+				for (const chunk of insertBatches(document.tables[table] ?? [])) await insertChunk(table, chunk);
 			}
 		}
 	} catch (error) {
@@ -500,6 +541,74 @@ async function applyDatabaseBackup(db: D1Database, content: ArrayBuffer, options
 		throw new Error(`${error instanceof Error ? error.message : String(error)}. The database may be partly restored. The safety copy is ${safetyBackupKey}.`);
 	}
 	return { safetyBackupKey };
+}
+
+/** Opens a stored backup for reading, as often as a restore needs to. */
+function openStoredBackup(env: CloudflareEnv, key: string): Promise<ReadableStream<Uint8Array>> {
+	return env.BUCKET.get(key).then((object) => {
+		if (!object) throw new Error("The backup is missing from object storage.");
+		return object.body;
+	});
+}
+
+/**
+ * Reads a stored backup once and returns what a preview and a restore plan need: its header and a record count
+ * per table, plus the records of the small plugin-state table. Nothing larger than one record is held.
+ * Only whole documents of the current format (version 2) are accepted.
+ */
+export async function summarizeStoredBackup(env: CloudflareEnv, key: string): Promise<{ document: DatabaseBackupDocument; pluginStates: DatabaseRecord[]; submitted: Set<string | number | null>; batches: (table: string) => number }> {
+	const pluginStates: DatabaseRecord[] = [];
+	const submitted = new Set<string | number | null>();
+	const counts: Record<string, number> = {};
+	const sizes: Record<string, number> = {};
+	const trailer: Record<string, unknown> = {};
+	let header: BackupStreamHeader | null = null;
+	await scanBackupStream(await openStoredBackup(env, key), {
+		onHeader(read) {
+			if (read.version !== 2) throw new Error("A backup of the older format cannot be restored from storage. Download it and restore the file.");
+			header = read;
+		},
+		onTable() {},
+		onRow(table, row) {
+			if (!row || typeof row !== "object" || Array.isArray(row)) throw new Error(`Backup contains an invalid ` + table + ` record`);
+			counts[table] = (counts[table] ?? 0) + 1;
+			// The size of a table's values decides how its records are split into batches when they are inserted.
+			sizes[table] = (sizes[table] ?? 0) + approximateRowBytes(row);			if (table === "plugin_states") pluginStates.push(row);
+			if (table === "outbound_jobs" && typeof row.message_id === "string") submitted.add(row.message_id);
+		},
+		onEnd(read) {
+			Object.assign(trailer, read);
+		},
+	});
+	// The tables hold record counts only; every record is read again when it is checked or inserted.
+	const tables = Object.fromEntries(BACKUP_TABLES.map((table) => [table, new Array<DatabaseRecord>(counts[table] ?? 0)])) as DatabaseBackupDocument["tables"];
+	// The header is set by the reader's callback, which the compiler cannot follow.
+	const read = header as BackupStreamHeader | null;
+	if (!read) throw new Error("The backup has no header");
+	// The members after the tables (the stored files an app refers to) were read last.
+	const document = { ...read, ...trailer, format: "mailflare-database-backup" as const, version: 2 as const, tables } as DatabaseBackupDocument;
+	return { document, pluginStates, submitted, batches: (table: string) => Math.max(Math.ceil((counts[table] ?? 0) / INSERT_BATCH_STATEMENTS), Math.ceil((sizes[table] ?? 0) / INSERT_BATCH_BYTES)) };
+}
+
+/**
+ * Restores a backup the installation keeps in storage, reading it as a stream: once to count and check its
+ * records, and once more to insert them after the safety copy was saved. A backup far larger than memory
+ * restores the same as a small one.
+ */
+export async function restoreStoredBackupStream(db: D1Database, env: CloudflareEnv, key: string, options: RestoreOptions): Promise<RestoreResult> {
+	const summary = await summarizeStoredBackup(env, key);
+	const stream = {
+		pluginStates: summary.pluginStates,
+		batches: summary.batches,
+		scan: async (visit: (table: string, row: DatabaseRecord) => Promise<void> | void) => {
+			await scanBackupStream(await openStoredBackup(env, key), {
+				onHeader() {},
+				onTable() {},
+				onRow: (table, row) => visit(table, normalizeBackupRecord(table, row, summary.submitted)),
+			});
+		},
+	};
+	return applyDatabaseBackupDocument(db, summary.document, { ...options, stream });
 }
 
 export function parseDatabaseBackup(content: ArrayBuffer): DatabaseBackupDocument {
@@ -539,31 +648,40 @@ function fillMissingBackupTables(document: DatabaseBackupDocument): void {
 	for (const table of BACKUP_TABLES) {
 		if (!document.tables[table]) document.tables[table] = [];
 	}
-	for (const row of document.tables.booking_events ?? []) {
+	const submitted = new Set((document.tables.outbound_jobs ?? []).map((job) => job.message_id));
+	for (const row of document.tables.booking_events ?? []) normalizeBackupRecord("booking_events", row, submitted);
+	for (const row of document.tables.messages ?? []) normalizeBackupRecord("messages", row, submitted);
+	for (const row of document.tables.users ?? []) normalizeBackupRecord("users", row, submitted);
+}
+
+/** Gives one record of an older backup the values a current one would hold. `submitted` names the messages an outbound job sent. */
+export function normalizeBackupRecord(table: string, row: DatabaseRecord, submitted: Set<string | number | null>): DatabaseRecord {
+	if (table === "booking_events") {
 		if (row.slug === undefined && typeof row.id === "string") row.slug = Array.from(new TextEncoder().encode(row.id)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+		return row;
 	}
 	// `private_draft` was added after drafts existed. A backup from before that column restores with
 	// the default false unless it is derived the way migration 0090 backfills it, which would publish
 	// every draft to the mailbox's other readers: drafts, plus outbound mail in Trash, Archive or the
 	// inbox that no outbound job ever sent.
-	const submitted = new Set((document.tables.outbound_jobs ?? []).map((job) => job.message_id));
-	for (const row of document.tables.messages ?? []) {
+	if (table === "messages") {
 		// Templates are always private; older backups stored them without the flag.
 		if (row.status === "template") row.private_draft = 1;
-		if (row.private_draft !== undefined) continue;
-		row.private_draft = row.status === "draft" || (row.direction === "outbound" && ["trash", "received", "archived"].includes(String(row.status)) && !submitted.has(row.id)) ? 1 : 0;
+		if (row.private_draft === undefined) {
+			row.private_draft = row.status === "draft" || (row.direction === "outbound" && ["trash", "received", "archived"].includes(String(row.status)) && !submitted.has(row.id)) ? 1 : 0;
+		}
+		return row;
 	}
 	// `require_second_factor` was added after TOTP already existed. A backup from
 	// before that column restores with the default false unless it is derived,
 	// which would silently turn MFA off for a TOTP-protected user.
-	for (const row of document.tables.users ?? []) {
-		if (row.require_second_factor === undefined) {
-			row.require_second_factor = Number(row.totp_enabled) === 1 ? 1 : 0;
-		}
+	if (table === "users") {
+		if (row.require_second_factor === undefined) row.require_second_factor = Number(row.totp_enabled) === 1 ? 1 : 0;
 		// The passkey triggers recount credentials as the table is restored.
 		// Resetting avoids counting the exported value twice.
 		row.passkey_count = 0;
 	}
+	return row;
 }
 
 function validateDatabaseBackup(document: DatabaseBackupDocument): void {

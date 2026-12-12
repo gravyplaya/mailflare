@@ -3,7 +3,7 @@ import { isPrimaryAdmin } from "@/lib/auth/admin";
 import type { SessionUser } from "@/lib/auth/types";
 import { getEnv } from "@/lib/cloudflare";
 import { createAuditLog } from "@/lib/mailboxes/audit";
-import { loadStoredBackup, previewUploadedBackup, restoreRefusal, restoreWithChoices } from "@/lib/backups/restore-service";
+import { previewStoredBackup, restoreRefusal, restoreStoredWithChoices } from "@/lib/backups/restore-service";
 import type { RestoreChoices } from "@/lib/backups/preview";
 
 /**
@@ -19,13 +19,17 @@ export async function POST(request: Request) {
 	const body = (await request.json().catch(() => null)) as { backupId?: string; preview?: boolean; choices?: RestoreChoices } | null;
 	if (!body?.backupId || typeof body.backupId !== "string") return Response.json({ error: "backupId is required" }, { status: 400 });
 	try {
-		const content = await loadStoredBackup(env, body.backupId);
-		if (!content) return Response.json({ error: "Backup not found" }, { status: 404 });
-		if (body.preview) return Response.json({ preview: await previewUploadedBackup(env, content) });
-		const done = await restoreWithChoices(env, content, body.choices ?? {});
+		// The backup is read from storage as a stream, so a large one does not have to fit in memory.
+		if (body.preview) {
+			const preview = await previewStoredBackup(env, body.backupId);
+			if (!preview) return Response.json({ error: "Backup not found" }, { status: 404 });
+			return Response.json({ preview });
+		}
+		const done = await restoreStoredWithChoices(env, body.backupId, body.choices ?? {});
 		await createAuditLog(env, { action: "backup.restored", metadata: { safetyBackupKey: done.safetyBackupKey, actorUserId: auth.userId, surface: "api" } }).catch((error) => console.error("Restore audit entry failed", error));
 		return Response.json({ ok: true, ...done });
 	} catch (error) {
+		if (error instanceof Error && error.message === "Backup not found") return Response.json({ error: "Backup not found" }, { status: 404 });
 		const refusal = restoreRefusal(error);
 		if (refusal) return Response.json(refusal.body, { status: refusal.status });
 		return Response.json({ error: error instanceof Error ? error.message : "Failed to restore backup" }, { status: 400 });
