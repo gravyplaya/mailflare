@@ -4,10 +4,11 @@ import catalogJson from "@/plugins/catalog.json";
 import type { PluginCatalog } from "@/lib/plugins/list-types";
 import { switchedOffPlugins } from "@/lib/plugins/owned-tables";
 import { applyPluginMigrations } from "@/lib/plugins/migrations";
-import { restoreUploadedBackup } from "./recovery";
-import { BACKUP_TABLES, parseDatabaseBackup } from "./export";
+import { restoreStoredBackup, restoreUploadedBackup } from "./recovery";
+import { BACKUP_TABLES, parseDatabaseBackup, summarizeStoredBackup } from "./export";
 import { buildRestorePreview, dropsFields, runsMigrationsAfter, skippedApps, unresolvedConflicts } from "./preview";
 import type { CurrentInstallation, InstalledApp, PreviewFiles, RestoreChoices, RestorePreview } from "./preview";
+import type { RestoreOptions } from "./types";
 
 const catalog = catalogJson as unknown as PluginCatalog;
 /** Stored files checked per app in a preview; a backup can refer to millions. */
@@ -65,6 +66,21 @@ export async function previewUploadedBackup(env: CloudflareEnv, content: ArrayBu
 	return buildRestorePreview({ document, current, files: await checkFiles(env.BUCKET, document.files), digest: await sha256(JSON.stringify([document.createdAt, document.header ?? null, counts])) });
 }
 
+/** The object-storage key of a backup the installation made and kept. */
+async function storedBackupKey(db: D1Database, backupId: string): Promise<string | null> {
+	return db.prepare("SELECT r2_key FROM backups WHERE id = ? AND status = 'completed'").bind(backupId).first<string>("r2_key");
+}
+
+/** The dry run for a backup the installation keeps in storage. It is read as a stream, so its size does not matter. */
+export async function previewStoredBackup(env: CloudflareEnv, backupId: string): Promise<RestorePreview | null> {
+	const key = await storedBackupKey(env.DB_PRIMARY ?? env.DB, backupId);
+	if (!key) return null;
+	const document = (await summarizeStoredBackup(env, key)).document;
+	const current = await describeInstallation(env.DB_PRIMARY ?? env.DB);
+	const counts = Object.entries(document.tables).map(([table, rows]) => [table, Array.isArray(rows) ? rows.length : 0]);
+	return buildRestorePreview({ document, current, files: await checkFiles(env.BUCKET, document.files), digest: await sha256(JSON.stringify([document.createdAt, document.header ?? null, counts])) });
+}
+
 export class RestoreNeedsChoicesError extends Error {
 	constructor(readonly preview: RestorePreview, readonly unresolved: RestorePreview["conflicts"], message: string) {
 		super(message);
@@ -76,7 +92,28 @@ export class RestoreNeedsChoicesError extends Error {
  * answer or when this installation or the backup differs from the one previewed.
  */
 export async function restoreWithChoices(env: CloudflareEnv, content: ArrayBuffer, choices: RestoreChoices = {}): Promise<{ safetyBackupKey: string; migrations: string[]; missingFiles: string[] }> {
-	const preview = await previewUploadedBackup(env, content);
+	return restoreChosen(env, choices, {
+		preview: () => previewUploadedBackup(env, content),
+		restore: (options) => restoreUploadedBackup(env, content, options),
+	});
+}
+
+/** Restores a backup the installation keeps in storage, after its preview; the backup is read as a stream. */
+export async function restoreStoredWithChoices(env: CloudflareEnv, backupId: string, choices: RestoreChoices = {}): Promise<{ safetyBackupKey: string; migrations: string[]; missingFiles: string[] }> {
+	const key = await storedBackupKey(env.DB_PRIMARY ?? env.DB, backupId);
+	if (!key) throw new Error("Backup not found");
+	return restoreChosen(env, choices, {
+		preview: async () => {
+			const preview = await previewStoredBackup(env, backupId);
+			if (!preview) throw new Error("Backup not found");
+			return preview;
+		},
+		restore: (options) => restoreStoredBackup(env, key, options),
+	});
+}
+
+async function restoreChosen(env: CloudflareEnv, choices: RestoreChoices, source: { preview: () => Promise<RestorePreview>; restore: (options: Partial<RestoreOptions>) => Promise<{ safetyBackupKey: string }> }): Promise<{ safetyBackupKey: string; migrations: string[]; missingFiles: string[] }> {
+	const preview = await source.preview();
 	// A document of one app's data can only be restored as that app's section.
 	if (!choices.onlyApp && preview.scopeApp) choices = { ...choices, onlyApp: preview.scopeApp };
 	if (choices.token && choices.token !== preview.token) throw new RestoreNeedsChoicesError(preview, preview.conflicts, "This installation or the backup changed since the preview. Preview it again.");
@@ -92,7 +129,7 @@ export async function restoreWithChoices(env: CloudflareEnv, content: ArrayBuffe
 		onlyTables = tablesOf(choices.onlyApp);
 		if (!onlyTables.length) throw new Error("That app has no data tables to restore.");
 	}
-	const result = await restoreUploadedBackup(env, content, {
+	const result = await source.restore({
 		skipTables: skipped.flatMap(tablesOf),
 		onlyTables,
 		dropUnknownColumns: dropsFields(choices),
@@ -104,13 +141,6 @@ export async function restoreWithChoices(env: CloudflareEnv, content: ArrayBuffe
 	return { ...result, migrations, missingFiles: preview.files.flatMap((file) => file.missing) };
 }
 
-/** The bytes of a backup the installation made and kept (`backups.r2_key`). */
-export async function loadStoredBackup(env: CloudflareEnv, backupId: string): Promise<ArrayBuffer | null> {
-	const db = env.DB_PRIMARY ?? env.DB;
-	const key = await db.prepare("SELECT r2_key FROM backups WHERE id = ? AND status = 'completed'").bind(backupId).first<string>("r2_key");
-	if (!key) return null;
-	return (await env.BUCKET.get(key))?.arrayBuffer() ?? null;
-}
 
 /** Same JSON for the session screen, the API and MCP: a refused restore carries the preview and what is unanswered. */
 export function restoreRefusal(error: unknown): { status: number; body: Record<string, unknown> } | null {

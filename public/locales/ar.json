@@ -3520,6 +3520,8 @@
 	"gatekeeper.settings.unapproved": "Mail from senders you have not approved",
 	"gatekeeper.settings.unapprovedDescription": "Listed until you approve the sender.",
 	"gatekeeper.noSubject": "(no subject)",
+	"backups.restoreStored": "Restore from storage",
+	"backups.restoreStoredHint": "Restores this backup straight from storage. Use it for a backup that is too large to download and upload again.",
 	"general.sendAs": "Send as",
 	"general.sendAsHint": "Let people send mail from addresses that are not mailboxes here, such as an address on another domain. SMTP is always available; code and DNS depend on your sending provider.",
 	"general.sendAsEnabled": "Allow people to add addresses to send from",

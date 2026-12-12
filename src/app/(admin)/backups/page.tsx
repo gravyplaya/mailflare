@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   AlertTriangle,
+  ArchiveRestore,
   DatabaseBackup,
   Download,
   MoreVertical,
@@ -45,7 +46,9 @@ import {
   getStatusClass,
   removeBackup,
   previewRestore,
+  previewStoredRestore,
   restoreBackup,
+  restoreStoredBackup,
   saveBackupSettings,
   startBackup,
 } from "./utils";
@@ -100,6 +103,8 @@ export default function BackupsPage() {
 
   const download = useMutation({ mutationFn: downloadBackup });
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
+  // A backup restored straight from storage: read there, so its size does not matter.
+  const [storedRestore, setStoredRestore] = useState<Pick<BackupItem, "id"> | null>(null);
   const error =
     backups.error ||
     saveSettings.error ||
@@ -150,6 +155,7 @@ export default function BackupsPage() {
         </div></>} />
 
       {restoreFile ? <RestoreDialog file={restoreFile} preview={previewRestore} restore={restoreBackup} onClose={() => setRestoreFile(null)} /> : null}
+      {storedRestore ? <RestoreDialog file={storedRestore} preview={previewStoredRestore} restore={restoreStoredBackup} onClose={() => setStoredRestore(null)} /> : null}
 
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent className="max-h-[calc(100vh-4rem)] overflow-y-auto">
@@ -424,6 +430,15 @@ export default function BackupsPage() {
               {formatBackupDate(backup.createdAt)}
             </span>
             <div className="flex gap-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                title={t("backups.restoreStored")}
+                disabled={backup.status !== "completed"}
+                onClick={() => setStoredRestore({ id: backup.id })}
+              >
+                <ArchiveRestore className="h-4 w-4" />
+              </Button>
               <Button
                 size="sm"
                 variant="ghost"

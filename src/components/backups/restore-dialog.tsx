@@ -6,10 +6,18 @@ import { useLanguage } from "@/components/language-provider";
 import { ConflictScreen } from "@/components/conflicts/conflict-screen";
 import type { RestorePreview } from "@/lib/backups/preview";
 
-type Props = { file: File; preview: (file: File) => Promise<RestorePreview>; restore: (file: File, choices: Record<string, unknown>) => Promise<{ missingFiles: string[] }>; onClose: () => void };
 
 /** Shows what restoring a backup file would do, asks about every conflict, and only then restores. */
-export function RestoreDialog({ file, preview: loadPreview, restore, onClose }: Props) {
+/**
+ * `file` is what gets restored: a file the administrator chose, or a reference to a backup the installation keeps in
+ * storage. The dialog only hands it back to `preview` and `restore`.
+ */
+export function RestoreDialog<Source>({ file, preview: loadPreview, restore, onClose }: {
+	file: Source;
+	preview: (file: Source) => Promise<RestorePreview>;
+	restore: (file: Source, choices: Record<string, unknown>) => Promise<{ missingFiles: string[] }>;
+	onClose: () => void;
+}) {
 	const { t } = useLanguage();
 	const [preview, setPreview] = useState<RestorePreview | null>(null);
 	const [error, setError] = useState<string | null>(null);

@@ -67,7 +67,29 @@ export async function restoreBackup(file: File, choices: Record<string, unknown>
 	return { missingFiles: data.missingFiles ?? [] };
 }
 
+/**
+ * Previews a backup the installation keeps in storage. The server reads it there as a stream, so a backup that is
+ * too large to download and upload again can still be restored.
+ */
+export async function previewStoredRestore(backup: Pick<BackupItem, "id">): Promise<RestorePreview> {
+	const response = await authFetch(`/api/backups/${backup.id}/restore/preview`, { method: "POST" });
+	const data = (await response.json()) as { error?: string; preview?: RestorePreview };
+	if (!response.ok || !data.preview) throw new Error(data.error ?? "Failed to read the backup");
+	return data.preview;
+}
+
+/** Restores a backup from storage after the preview, with the same choices as an uploaded one. */
+export async function restoreStoredBackup(backup: Pick<BackupItem, "id">, choices: Record<string, unknown>): Promise<{ missingFiles: string[] }> {
+	const response = await authFetch(`/api/backups/${backup.id}/restore`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ choices }) });
+	const data = (await response.json()) as { error?: string; missingFiles?: string[] };
+	if (!response.ok) throw new Error(data.error ?? "Failed to restore backup");
+	// A full restore replaced the sessions too: sign in again. One app's restore leaves them.
+	if (!choices.onlyApp) window.location.assign("/login");
+	return { missingFiles: data.missingFiles ?? [] };
+}
+
 export async function downloadBackup(backup: BackupItem): Promise<void> {
+
 	const response = await authFetch(`/api/backups/${backup.id}/download`);
 	if (!response.ok) {
 		const data = (await response.json()) as { error?: string };
