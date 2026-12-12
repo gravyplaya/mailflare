@@ -1,5 +1,7 @@
 "use client";
 
+import { InfoHint } from "@/design-system";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
 import { Copy, KeyRound, Smartphone } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
@@ -53,6 +55,7 @@ export function TwoStepSettings() {
 	const [error, setError] = useState<string | null>(null);
 	const [qrSvg, setQrSvg] = useState<string | null>(null);
 	const [secret, setSecret] = useState("");
+	const [keyCopied, setKeyCopied] = useState(false);
 	const [code, setCode] = useState("");
 	const [codes, setCodes] = useState<string[] | null>(null);
 
@@ -61,9 +64,23 @@ export function TwoStepSettings() {
 			<div className="space-y-5">
 				<div>
 					<h2 className="text-lg font-semibold text-neutral-900">{t("twoStep.title")}</h2>
-					<p className="mt-1 text-sm text-neutral-500">{t("twoStep.description")}</p>
+					<p className="mt-1 text-sm text-neutral-500">{t("twoStep.description")} <InfoHint text={t("twoStep.descriptionInfo")} /></p>
 				</div>
-				<p role={loadFailed ? "alert" : undefined} className="text-sm text-neutral-500">{loadFailed ? t("mfa.loadFailed") : t("mfa.loading")}</p>
+				{loadFailed ? (
+					<p role="alert" className="text-sm text-neutral-500">{t("mfa.loadFailed")}</p>
+				) : (
+					<div className="divide-y divide-line-subtle border-y border-line-subtle">
+						{([["twoStep.passkeyTitle", KeyRound], ["twoStep.authenticatorTitle", Smartphone]] as const).map(([key, Icon]) => (
+							<div key={key} className="flex items-start gap-3 py-4">
+								<Icon className="mt-0.5 h-5 w-5 shrink-0 text-neutral-400" />
+								<div className="space-y-2">
+									<h3 className="text-sm font-semibold text-neutral-900">{t(key)}</h3>
+									<Skeleton className="h-4 w-48" />
+								</div>
+							</div>
+						))}
+					</div>
+				)}
 			</div>
 		);
 	}
@@ -126,7 +143,7 @@ export function TwoStepSettings() {
 						/>
 					)}
 				</div>
-				<p className="mt-1 text-sm text-neutral-500">{status.passwordSet ? t("twoStep.description") : t("twoStep.passwordlessDescription")}</p>
+				<p className="mt-1 text-sm text-neutral-500">{status.passwordSet ? t("twoStep.description") : t("twoStep.passwordlessDescription")}{status.passwordSet && <> <InfoHint text={t("twoStep.descriptionInfo")} /></>}</p>
 			</div>
 
 			{status.passwordSet && !hasAnyFactor && (
@@ -135,9 +152,9 @@ export function TwoStepSettings() {
 
 			{/* An enabled authenticator stays visible on a passwordless account so it can be turned off. */}
 			{(status.passwordSet || status.totpEnabled) && (
-				<div className="divide-y divide-neutral-100 rounded-2xl border border-neutral-100">
+				<div className="divide-y divide-line-subtle border-y border-line-subtle">
 					{status.passwordSet && (
-						<div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+						<div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
 							<div className="flex items-start gap-3">
 								<KeyRound className={`mt-0.5 h-5 w-5 shrink-0 ${status.passkeys.length > 0 ? "text-green-600" : "text-neutral-400"}`} />
 								<div>
@@ -152,7 +169,7 @@ export function TwoStepSettings() {
 							</Button>
 						</div>
 					)}
-					<div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+					<div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
 						<div className="flex items-start gap-3">
 							<Smartphone className={`mt-0.5 h-5 w-5 shrink-0 ${status.totpEnabled ? "text-green-600" : "text-neutral-400"}`} />
 							<div>
@@ -202,6 +219,23 @@ export function TwoStepSettings() {
 						<details className="text-xs text-neutral-500">
 							<summary className="cursor-pointer">{t("mfa.cantScan")}</summary>
 							<code className="mt-2 block break-all rounded-md bg-neutral-50 p-2 font-mono text-neutral-800">{secret}</code>
+						{/* The pending secret is reused across attempts, so an authenticator entry from an earlier attempt is the usual reason a code fails. */}
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="mt-2"
+							onClick={() => {
+								void navigator.clipboard.writeText(secret).then(() => {
+									setKeyCopied(true);
+									window.setTimeout(() => setKeyCopied(false), 2000);
+								});
+							}}
+						>
+							<Copy className="h-4 w-4" />
+							{keyCopied ? t("common.copied") : t("common.copy")}
+						</Button>
+						<p className="mt-2 text-fg-muted">{t("mfa.keyHint", { last4: secret.slice(-4) })}</p>
 						</details>
 						<div className="space-y-2">
 							<Label htmlFor="mfa-code">{t("mfa.sixDigitCode")}</Label>

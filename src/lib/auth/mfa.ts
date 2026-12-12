@@ -1,11 +1,11 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import QRCode from "qrcode";
 import { getDb } from "@/db";
 import { mfaRecoveryCodes, users } from "@/db/schema";
 import { getBranding } from "@/lib/branding/service";
 import { consumeRecoveryCode, countUnusedRecoveryCodes, issueRecoveryCodes } from "@/lib/auth/recovery-codes";
 import { deleteUserSessions } from "@/lib/auth/session";
-import { buildOtpauthUrl, generateTotpSecret, totpDrift, verifyTotp, TOTP_STEP_SECONDS } from "@/lib/auth/totp";
+import { buildOtpauthUrl, generateTotpSecret, matchTotpStep, totpDrift } from "@/lib/auth/totp";
 import type { MfaEnrollment, MfaStatus } from "@/lib/auth/mfa-types";
 
 export async function getMfaStatus(env: CloudflareEnv, user: { id: string; totpEnabled: boolean; totpConfirmedAt: Date | null }): Promise<MfaStatus> {
@@ -17,27 +17,22 @@ export async function getMfaStatus(env: CloudflareEnv, user: { id: string; totpE
 }
 
 /**
- * Start enrolment: a fresh secret is stored but not yet trusted. It only
- * becomes the account's second factor once `confirmMfaEnrollment` sees a
- * code generated from it, which proves the authenticator has it.
+ * Start enrolment: a secret is stored but not yet trusted. It only becomes
+ * the account's second factor once `confirmMfaEnrollment` sees a code
+ * generated from it, which proves the authenticator has it.
  *
- * A secret that is already pending but unconfirmed is reused rather than
- * replaced. Rotating on every attempt made retries impossible: the entry the
- * user already added to their authenticator stopped matching the moment they
- * re-entered their password, so each new attempt failed with a key that could
- * never verify. Reuse keeps the QR, the manual key and the stored secret in
- * sync until the code confirms all three.
+ * A secret that is already pending is reused rather than replaced. Rotating
+ * it on every attempt made retries impossible: the entry the user had already
+ * added to their authenticator stopped matching the moment they proved their
+ * identity again, so each new attempt failed with a key that could never
+ * verify.
  */
-export async function beginMfaEnrollment(
-	env: CloudflareEnv,
-	user: { id: string; email: string; totpSecret: string | null; totpEnabled: boolean },
-): Promise<MfaEnrollment> {
+export async function beginMfaEnrollment(env: CloudflareEnv, user: { id: string; email: string; totpSecret: string | null; totpEnabled: boolean }): Promise<MfaEnrollment> {
 	const db = getDb(env);
-	// The caller rejects accounts with the factor already on, so a stored
-	// secret here can only be pending; anything else must not overwrite it.
+	// The caller refuses accounts whose factor is already on, so a stored secret can only be pending.
 	const secret = user.totpSecret ?? generateTotpSecret();
 	if (secret !== user.totpSecret) {
-		await db.update(users).set({ totpSecret: secret, totpEnabled: false, totpConfirmedAt: null }).where(eq(users.id, user.id));
+		await db.update(users).set({ totpSecret: secret, totpEnabled: false, totpConfirmedAt: null, totpLastStep: null }).where(eq(users.id, user.id));
 	}
 	const { appName } = await getBranding(env);
 	const otpauthUrl = buildOtpauthUrl({ issuer: appName, account: user.email, secret });
@@ -53,14 +48,12 @@ export async function confirmMfaEnrollment(
 ): Promise<{ ok: true; recoveryCodes: string[] } | { ok: false; error: string }> {
 	if (!user.totpSecret) return { ok: false, error: "Start enrolment first" };
 	if (user.totpEnabled) return { ok: false, error: "Two-factor authentication is already on" };
-	if (!(await verifyTotp(user.totpSecret, code))) {
-		const driftHint = await describeTotpDrift(user.totpSecret, code);
-		if (driftHint) return { ok: false, error: driftHint };
-		return { ok: false, error: "That code did not match. Make sure the key in your authenticator ends in the same characters as the one shown here, then try the current code." };
-	}
+	const step = await matchTotpStep(user.totpSecret, code);
+	if (step === null) return { ok: false, error: "That code did not match. Check the time on your device and try again." };
 
 	const db = getDb(env);
-	await db.update(users).set({ totpEnabled: true, totpConfirmedAt: new Date(), requireSecondFactor: true }).where(eq(users.id, user.id));
+	// The confirming code is spent: it cannot also sign in.
+	await db.update(users).set({ totpEnabled: true, totpConfirmedAt: new Date(), requireSecondFactor: true, totpLastStep: step }).where(eq(users.id, user.id));
 	const recoveryCodes = await issueRecoveryCodes(env, user.id);
 	// Other sessions predate the second factor; make them sign in again with it.
 	await deleteUserSessions(env, user.id, currentSessionToken);
@@ -83,6 +76,7 @@ export async function disableMfa(env: CloudflareEnv, userId: string): Promise<vo
 			totpSecret: null,
 			totpEnabled: false,
 			totpConfirmedAt: null,
+			totpLastStep: null,
 			requireSecondFactor: sql`case when ${users.passkeyCount} > 0 then ${users.requireSecondFactor} else false end`,
 		})
 		.where(eq(users.id, userId));
@@ -90,22 +84,17 @@ export async function disableMfa(env: CloudflareEnv, userId: string): Promise<vo
 }
 
 /**
- * A message for a code generated just outside the accepted window, or null
- * when the code matches nothing nearby. Tells a device-clock skew apart from
- * a wrong key, which look identical to the user otherwise.
+ * Record a TOTP step as used. The conditional update is the check: of any
+ * number of concurrent requests with the same code, only one changes a row,
+ * and a step at or below the last accepted one never does.
  */
-async function describeTotpDrift(secret: string, code: string): Promise<string | null> {
-	const drift = await totpDrift(secret, code);
-	if (drift === null) return null;
-	const seconds = Math.abs(drift) * TOTP_STEP_SECONDS;
-	let unit: string;
-	if (seconds >= 60) {
-		const minutes = Math.round(seconds / 60);
-		unit = `${minutes} minute${minutes === 1 ? "" : "s"}`;
-	} else {
-		unit = `${seconds} seconds`;
-	}
-	return `That code looks right but is from ${drift < 0 ? "the past" : "the future"} by about ${unit}. Check the date, time and time zone on your device and try again.`;
+async function claimTotpStep(env: CloudflareEnv, userId: string, step: number): Promise<boolean> {
+	const claimed = await getDb(env)
+		.update(users)
+		.set({ totpLastStep: step })
+		.where(and(eq(users.id, userId), or(isNull(users.totpLastStep), lt(users.totpLastStep, step))))
+		.returning({ id: users.id });
+	return claimed.length > 0;
 }
 
 /** A login's second step: a TOTP code, or one of the recovery codes as a fallback. */
@@ -114,15 +103,21 @@ export async function verifySecondFactor(
 	user: { id: string; totpSecret: string | null; totpEnabled: boolean },
 	code: string,
 ): Promise<"totp" | "recovery" | null> {
-	if (user.totpEnabled && user.totpSecret && (await verifyTotp(user.totpSecret, code))) return "totp";
+	if (user.totpEnabled && user.totpSecret) {
+		const step = await matchTotpStep(user.totpSecret, code);
+		if (step !== null && (await claimTotpStep(env, user.id, step))) return "totp";
+	}
 	// Recovery codes belong to the authenticator flow. They must not become a
 	// second factor for an account that never enrolled TOTP.
 	if (user.totpEnabled && (await consumeRecoveryCode(env, user.id, code))) return "recovery";
 	return null;
 }
 
-/** Why a second factor failed, so sign-in can say something more useful than "no". */
-export async function secondFactorFailureReason(user: { totpSecret: string | null; totpEnabled: boolean }, code: string): Promise<string | null> {
-	if (!user.totpEnabled || !user.totpSecret) return null;
-	return describeTotpDrift(user.totpSecret, code);
+/**
+ * Why a TOTP code failed: `code_skew` when it matches a step just outside the accepted window, which points at the
+ * device's clock rather than a wrong key, else `code_mismatch`.
+ */
+export async function totpFailureCode(user: { totpSecret: string | null }, code: string): Promise<"code_skew" | "code_mismatch"> {
+	if (user.totpSecret && (await totpDrift(user.totpSecret, code)) !== null) return "code_skew";
+	return "code_mismatch";
 }

@@ -1,3 +1,4 @@
+-- This fork once repeated changes that upstream migrations 0005 to 0007 already make (users.calendar_enabled and drive_enabled, api_keys.key_sha256 and its index, messages.has_unsubscribe). Those lines are removed here so a fresh database applies this file after them; a database that already ran it is unaffected, because the columns exist either way. The file keeps its name: applied migrations are recorded by name.
 CREATE TABLE `linked_accounts` (
 	`id` varchar(191) NOT NULL,
 	`user_id` varchar(191) NOT NULL,
@@ -40,7 +41,6 @@ CREATE TABLE `muted_threads` (
 	CONSTRAINT `muted_threads_mailbox_thread_idx` UNIQUE(`mailbox_id`,`thread_id`)
 );
 --> statement-breakpoint
-ALTER TABLE `api_keys` ADD `key_sha256` varchar(191);--> statement-breakpoint
 ALTER TABLE `calendar_events` ADD `source` longtext DEFAULT ('local') NOT NULL;--> statement-breakpoint
 ALTER TABLE `calendar_events` ADD `external_ref` varchar(191);--> statement-breakpoint
 ALTER TABLE `calendar_events` ADD `source_label` longtext;--> statement-breakpoint
@@ -48,12 +48,8 @@ ALTER TABLE `calendar_events` ADD `ical_uid` longtext;--> statement-breakpoint
 ALTER TABLE `contacts` ADD `priority` boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE `contacts` ADD `approved` boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE `messages` ADD `done` boolean DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE `messages` ADD `has_unsubscribe` boolean DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE `users` ADD `calendar_enabled` boolean DEFAULT true NOT NULL;--> statement-breakpoint
-ALTER TABLE `users` ADD `drive_enabled` boolean DEFAULT true NOT NULL;--> statement-breakpoint
 ALTER TABLE `users` ADD `ai_spam_protection_enabled` boolean DEFAULT true NOT NULL;--> statement-breakpoint
 ALTER TABLE `users` ADD `gatekeeper_enabled` boolean DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE `api_keys` ADD CONSTRAINT `api_keys_key_sha256_idx` UNIQUE(`key_sha256`);--> statement-breakpoint
 ALTER TABLE `calendar_events` ADD CONSTRAINT `calendar_events_external_ref_idx` UNIQUE(`external_ref`);--> statement-breakpoint
 ALTER TABLE `linked_accounts` ADD CONSTRAINT `linked_accounts_user_id_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE `linked_accounts` ADD CONSTRAINT `linked_accounts_mailbox_id_mailboxes_id_fk` FOREIGN KEY (`mailbox_id`) REFERENCES `mailboxes`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

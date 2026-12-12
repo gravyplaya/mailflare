@@ -1,6 +1,6 @@
-import type { RealtimeNotificationEvent } from "@/hooks/message-realtime-types";
+import type { NewMessageEvent } from "@/hooks/message-realtime-types";
 
 export interface NewMessagePopupProps {
-	notification: RealtimeNotificationEvent;
+	notification: NewMessageEvent;
 	onDismiss: () => void;
 }

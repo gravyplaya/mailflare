@@ -17,9 +17,10 @@ import {
 import { useLanguage } from "@/components/language-provider";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { escapeHtml, hasMeaningfulHtml } from "./rich-text-utils";
 import { EmailHtmlRenderer } from "@/components/messages/email-html-renderer";
+import { IconButton } from "@/design-system";
 import { sanitizeEmailHtml, sanitizeEditorHtml } from "@/lib/email/html";
+import { escapeHtml, hasMeaningfulHtml } from "./rich-text-utils";
 import type { RichTextEditorProps, ToolbarCommand } from "./rich-text-editor-types";
 
 const COMMANDS: ToolbarCommand[] = [
@@ -34,9 +35,10 @@ const COMMANDS: ToolbarCommand[] = [
 
 /**
  * A small HTML editor built on contentEditable. It stays deliberately light:
- * inline styles, lists, quotes and links. Pasted content is sanitized to safe
- * markup (or flattened to text when nothing meaningful survives), and pasted
- * images are embedded through the compose attachment pipeline.
+ * inline styles, lists, quotes and links. Pasted content is reduced to the
+ * markup the outgoing sanitizer keeps (or flattened to text when nothing
+ * meaningful survives), and pasted, dropped or picked images are embedded
+ * through the compose attachment pipeline.
  */
 export function RichTextEditor({
 	id,
@@ -46,9 +48,13 @@ export function RichTextEditor({
 	disabled,
 	placeholder,
 	className,
+	editableClassName,
+	toolbarVisible = true,
+	toolbarClassName,
 	toolbarStart,
 	toolbarEnd,
 	footerContent,
+	bodyEndContent,
 	onEmbedImages,
 }: RichTextEditorProps) {
 	const { t } = useLanguage();
@@ -59,13 +65,16 @@ export function RichTextEditor({
 	const [linkUrl, setLinkUrl] = useState("");
 	const [showQuoted, setShowQuoted] = useState(false);
 	const savedRange = useRef<Range | null>(null);
+	const lastEmitted = useRef<string | null>(null);
 
 	// Keep the DOM in step with the value without resetting the caret on every keystroke.
 	useEffect(() => {
 		const element = editorRef.current;
 		if (!element) return;
+		if (lastEmitted.current !== null && value === lastEmitted.current) return;
 		const safeValue = sanitizeEditorHtml(value);
 		if (element.innerHTML !== safeValue) element.innerHTML = safeValue;
+		lastEmitted.current = null;
 	}, [value]);
 
 	useEffect(() => {
@@ -88,7 +97,9 @@ export function RichTextEditor({
 
 	function emit() {
 		// Export validated original resource addresses, never the blocked preview placeholders.
-		onChange(sanitizeEmailHtml(editorRef.current?.innerHTML ?? "", { forOutgoing: true }) ?? "");
+		const output = sanitizeEmailHtml(editorRef.current?.innerHTML ?? "", { forOutgoing: true }) ?? "";
+		lastEmitted.current = output;
+		onChange(output);
 	}
 
 	function run(command: string, commandValue?: string) {
@@ -252,12 +263,38 @@ export function RichTextEditor({
 				<RemoveFormatting className="h-4 w-4" />
 			</button>
 		</Tooltip>
+		{onEmbedImages && (
+			<Tooltip label={t("editor.insertImage")}>
+				<IconButton
+					aria-label={t("editor.insertImage")}
+					disabled={disabled}
+					onMouseDown={(event) => event.preventDefault()}
+					onClick={() => imageInput.current?.click()}
+				>
+					<ImagePlus className="h-4 w-4" />
+				</IconButton>
+			</Tooltip>
+		)}
+		{onEmbedImages && (
+			<input
+				ref={imageInput}
+				type="file"
+				accept="image/*"
+				multiple
+				className="hidden"
+				onChange={(event) => {
+					const files = Array.from(event.target.files ?? []);
+					if (files.length) embedFiles(files);
+					event.target.value = "";
+				}}
+			/>
+		)}
 		</>
 	);
 
 	return (
 		<div className={cn("flex min-h-0 flex-1 flex-col", className)} data-compose-editor="true">
-			<div className="sticky top-0 z-10 flex shrink-0 items-center gap-0.5 overflow-x-auto bg-white px-2 py-1 md:hidden">{formatButtons}</div>
+			<div className={cn("sticky top-0 z-10 flex shrink-0 items-center gap-0.5 overflow-x-auto bg-white px-2 py-1 md:hidden", !toolbarVisible && "hidden")}>{formatButtons}</div>
 			<div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
 				<div
 					ref={editorRef}
@@ -277,6 +314,7 @@ export function RichTextEditor({
 						"email-body max-w-none px-4 py-3 text-sm text-neutral-900 outline-none",
 						"min-h-32 grow shrink-0 empty:before:pointer-events-none empty:before:text-neutral-400 empty:before:content-[attr(data-placeholder)]",
 						disabled && "cursor-not-allowed opacity-60",
+						editableClassName,
 					)}
 				/>
 				{quotedHtml && (
@@ -296,41 +334,22 @@ export function RichTextEditor({
 						)}
 					</div>
 				)}
+				{bodyEndContent}
 			</div>
 			{footerContent}
-			<div className="relative flex items-center gap-0.5 max-md:gap-2 border-t border-neutral-100 px-4 py-3 max-md:border-t-0">
-				{toolbarStart}
-				<div className="contents max-md:hidden">{formatButtons}</div>
-				{onEmbedImages && (
-					<Tooltip label={t("editor.insertImage")}>
-						<button
-							type="button"
-							aria-label={t("editor.insertImage")}
-							disabled={disabled}
-							onMouseDown={(event) => event.preventDefault()}
-							onClick={() => imageInput.current?.click()}
-							className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900"
-						>
-							<ImagePlus className="h-4 w-4" />
-						</button>
-					</Tooltip>
-				)}
-				{toolbarEnd}
-				{onEmbedImages && (
-					<input
-						ref={imageInput}
-						type="file"
-						accept="image/*"
-						multiple
-						className="hidden"
-						onChange={(event) => {
-							const files = Array.from(event.target.files ?? []);
-							if (files.length) embedFiles(files);
-							event.target.value = "";
-						}}
-					/>
-				)}
-				{linkOpen && (
+			<div
+				inert={!toolbarVisible}
+				className="relative grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none"
+				style={{ gridTemplateRows: toolbarVisible ? "1fr" : "0fr" }}
+			>
+				<div className="min-h-0 overflow-hidden">
+					<div className={cn("relative flex items-center gap-0.5 max-md:gap-2 border-t border-neutral-100 px-4 py-3 max-md:border-t-0", toolbarClassName)}>
+						{toolbarStart}
+						<div className="contents max-md:hidden">{formatButtons}</div>
+						{toolbarEnd}
+					</div>
+				</div>
+				{linkOpen && toolbarVisible && (
 					<div
 						className="absolute bottom-full left-2 z-10 mb-1 flex items-center gap-2 rounded-lg border border-neutral-200 bg-white p-2 shadow-lg"
 					>

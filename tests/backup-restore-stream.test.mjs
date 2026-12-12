@@ -1,21 +1,23 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { memoryBucket } from "./helpers/memory-bucket.mjs";
 import Database from "better-sqlite3";
 
+/*
+ * Restoring a backup the installation keeps in storage. It is read as a stream, in small pieces, so this checks that
+ * such a restore ends exactly like one from a file held in memory, and that a damaged backup changes nothing.
+ */
+
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const outDir = join(root, "node_modules", ".cache", "backup-restore-stream");
-const outfile = join(outDir, "restore.mjs");
+const outDir = mkdtempSync(join(root, "tests", ".tmp-backup-restore-stream-"));
+after(() => rmSync(outDir, { recursive: true, force: true }));
 await build({
-	stdin: {
-		contents: 'export * from "./src/lib/backups/export"; export * from "./src/lib/backups/restore-stream";',
-		resolveDir: root,
-		loader: "ts",
-	},
-	outfile,
+	stdin: { contents: 'export * from "./src/lib/backups/export"; export * from "./src/lib/backups/recovery"; export * from "./src/lib/backups/restore-service";', resolveDir: root, loader: "ts" },
+	outfile: join(outDir, "backup.mjs"),
 	bundle: true,
 	platform: "node",
 	format: "esm",
@@ -24,213 +26,165 @@ await build({
 	alias: { "@": join(root, "src") },
 	banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
 });
-const { exportDatabaseRecords, restoreDatabaseBackupStream, scanBackupStream } = await import(pathToFileURL(outfile).href);
+const backup = await import(pathToFileURL(join(outDir, "backup.mjs")).href);
+const { restoreDatabaseRecords, restoreStoredBackup, restoreStoredWithChoices, previewStoredBackup } = backup;
 const { migrations } = JSON.parse(readFileSync(join(root, "src/lib/migrations/bundle.json"), "utf8"));
 
-/**
- * A D1 facade over the migrated in-memory database, with the methods the
- * restore path touches: raw statements for teardown, bound all/run for inserts.
- */
+/** Like D1: each statement on its own commits, `batch` is one transaction that rolls back on any failure. */
 function d1(sqlite) {
 	const prepare = (sql) => {
 		const statement = {
+			sql,
 			values: [],
-			bind(...values) {
-				statement.values = values;
-				return statement;
-			},
-			async all() {
-				return { results: sqlite.prepare(sql).all(...statement.values), success: true, meta: {} };
-			},
-			async raw() {
-				return Promise.resolve(sqlite.prepare(sql).raw().all(...statement.values));
-			},
-			async run() {
-				const result = sqlite.prepare(sql).run(...statement.values);
-				return { results: [], success: true, meta: { changes: result.changes } };
-			},
-			async first() {
-				return sqlite.prepare(sql).get(...statement.values) ?? null;
-			},
+			bind(...values) { statement.values = values; return statement; },
+			async all() { return { results: sqlite.prepare(sql).all(...statement.values), success: true, meta: {} }; },
+			async run() { const result = sqlite.prepare(sql).run(...statement.values); return { results: [], success: true, meta: { changes: result.changes } }; },
+			async first(column) { const row = sqlite.prepare(sql).get(...statement.values); return (column ? row?.[column] : row) ?? null; },
 		};
 		return statement;
 	};
 	return {
 		prepare,
 		async batch(statements) {
-			return Promise.all(statements.map((statement) => statement.run()));
+			sqlite.exec("BEGIN");
+			try {
+				const results = [];
+				for (const statement of statements) results.push(await statement.run());
+				sqlite.exec("COMMIT");
+				return results;
+			} catch (error) {
+				sqlite.exec("ROLLBACK");
+				throw error;
+			}
 		},
 	};
 }
 
 function database() {
 	const sqlite = new Database(":memory:");
-	sqlite.pragma("foreign_keys = OFF");
-	for (const migration of migrations) {
-		for (const statement of migration.statements) sqlite.exec(statement);
-	}
+	sqlite.pragma("foreign_keys = ON");
+	for (const migration of migrations) for (const statement of migration.statements) sqlite.exec(statement);
 	return sqlite;
 }
 
-function addUser(sqlite, id, email) {
-	sqlite.prepare(
-		`INSERT INTO users (
-			id, email, password_hash, name, role, is_primary_admin, disabled, can_manage_mailboxes,
-			can_manage_domains, can_manage_users, keyboard_shortcuts_enabled, spam_protection_enabled,
-			show_full_recipient_addresses, remote_content_mode, require_second_factor, totp_enabled, created_at
-		) VALUES (?, ?, 'x', 'User', 'user', 0, 0, 0, 0, 0, 1, 1, 0, 'allow', 0, 0, 1)`,
-	).run(id, email);
+/** Every row of the tables a restore replaces, in a stable order, to compare two databases. */
+function contents(sqlite) {
+	const tables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('d1_migrations', 'backup_restore_state') ORDER BY name").all().map((row) => row.name);
+	return Object.fromEntries(tables.map((table) => [table, sqlite.prepare(`SELECT * FROM ${table}`).all().map((row) => JSON.stringify(row)).sort()]));
 }
 
-/** Bodies exercise every character the scanner must not trip on. */
-const TRICKY_BODY = `<div data-x='{"nested": {"deep": [1,2]}}'>He said "hi"\\n\\ back\\ "slash"</div><p>ünïcode ✓ 😀</p>\n{"not a table":[`;
-
-function addUserWithMessages(sqlite, id, email) {
-	addUser(sqlite, id, email);
-	sqlite.prepare(
-		"INSERT INTO passkey_credentials (id, user_id, credential_id, credential_hash, public_key, counter, device_type, backed_up, name, created_at) VALUES ('p1', ?, 'c1', 'h1', 'key', 0, 'singleDevice', 0, 'Test', 1)",
-	).run(id);
-	const insert = sqlite.prepare(
-		"INSERT INTO messages (id, user_id, direction, from_addr, to_addr, status, html_body, created_at) VALUES (?, ?, 'inbound', 'a@example.test', 'b@example.test', 'received', ?, 1)",
-	);
-	for (let index = 1; index <= 3; index++) insert.run(`m${index}`, id, `${TRICKY_BODY} #${index}`);
-}
-
-/** Replays the bytes in fixed-size chunks, splitting inside characters on purpose. */
-function streamOf(bytes, chunkSize) {
-	let offset = 0;
-	return new ReadableStream({
-		pull(controller) {
-			if (offset >= bytes.length) {
+/** An in-memory bucket whose objects are served as a stream of very small pieces, the way storage does. */
+function streamingBucket() {
+	const bucket = memoryBucket();
+	const opened = new Map();
+	bucket.get = async (key) => {
+		const object = bucket.objects.get(key);
+		if (!object) return null;
+		opened.set(key, (opened.get(key) ?? 0) + 1);
+		const bytes = object.bytes;
+		const body = new ReadableStream({
+			start(controller) {
+				// Five bytes at a time splits records, and the multi-byte characters in them, across pieces.
+				for (let offset = 0; offset < bytes.length; offset += 5) controller.enqueue(bytes.slice(offset, offset + 5));
 				controller.close();
-				return;
-			}
-			const end = Math.min(offset + chunkSize, bytes.length);
-			controller.enqueue(bytes.subarray(offset, end));
-			offset = end;
-		},
-	});
+			},
+		});
+		return { body, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+	};
+	return { bucket, opened };
 }
 
-async function exportedBytes(sqlite) {
-	return Buffer.from(await exportDatabaseRecords(d1(sqlite)));
+function seed(sqlite) {
+	sqlite.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'u1@example.test', 'Anné 😀', 'x', 1)").run();
+	sqlite.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u2', 'u2@example.test', 'Bo', 'x', 1)").run();
+	sqlite.prepare("INSERT INTO domains (id, user_id, hostname, zone_id, created_at) VALUES ('d1', 'u1', 'example.test', 'z', 1)").run();
+	sqlite.prepare("INSERT INTO mailboxes (id, user_id, domain_id, local_part, type, created_at) VALUES ('m1', 'u1', 'd1', 'me', 'private', 1)").run();
+	sqlite.prepare("INSERT INTO contacts (id, user_id, email, source, created_at) VALUES ('c1', 'u1', 'friend@example.org', 'inbound', 1)").run();
+	sqlite.prepare("INSERT INTO contacts (id, user_id, email, source, created_at) VALUES ('c2', 'u1', 'other@example.org', 'inbound', 1)").run();
+	for (const [id, subject] of [["msg1", "Hello"], ["msg2", "A longer subject with \"quotes\" and {braces}"], ["msg3", "Bye"]]) {
+		sqlite.prepare("INSERT INTO messages (id, user_id, mailbox_id, direction, from_addr, to_addr, subject, status, created_at) VALUES (?, 'u1', 'm1', 'inbound', 'friend@example.org', 'me@example.test', ?, 'received', 1)").run(id, subject);
+	}
+	sqlite.prepare("INSERT INTO plugin_states (plugin_id, enabled, updated_at) VALUES ('app-drive', 1, 1)").run();
 }
 
-test("the scanner reconstructs the document one record at a time, even one byte per chunk", async () => {
-	const sqlite = database();
-	addUserWithMessages(sqlite, "u1", "u1@example.test");
-	const bytes = await exportedBytes(sqlite);
-	const document = JSON.parse(bytes.toString("utf8"));
-
-	const recorded = { header: null, tables: [], rows: [] };
-	await scanBackupStream(streamOf(bytes, 1), {
-		onHeader: (header) => {
-			recorded.header = header;
-		},
-		onTable: (table) => {
-			recorded.tables.push(table);
-		},
-		onRow: (table, row) => {
-			recorded.rows.push([table, row]);
-		},
-	});
-
-	assert.equal(recorded.header.version, 2);
-	assert.deepEqual(recorded.header.includedTables, document.includedTables);
-	assert.deepEqual(recorded.tables, document.includedTables);
-	const rebuilt = {};
-	for (const table of recorded.tables) rebuilt[table] = [];
-	for (const [table, row] of recorded.rows) rebuilt[table].push(row);
-	assert.deepEqual(rebuilt, document.tables);
-});
-
-test("a truncated or malformed stream is rejected, never partially parsed", async () => {
-	const sqlite = database();
-	addUser(sqlite, "u1", "u1@example.test");
-	const bytes = await exportedBytes(sqlite);
-
-	await assert.rejects(scanBackupStream(streamOf(bytes.subarray(0, bytes.length - 12), 5), { onHeader() {}, onTable() {}, onRow() {} }), /not a valid Mailflare backup/);
-	await assert.rejects(scanBackupStream(streamOf(Buffer.from('{"format":"mailflare-database-backup","version":2,"createdAt":"x"'), 5), { onHeader() {}, onTable() {}, onRow() {} }), /not a valid Mailflare backup/);
-	await assert.rejects(scanBackupStream(streamOf(Buffer.from("not json at all"), 5), { onHeader() {}, onTable() {}, onRow() {} }), /not a valid Mailflare backup/);
-});
-
-test("a stored backup restores record by record into a fresh database", async () => {
+test("a backup restored from storage, in small pieces, gives the same database as one restored from memory", async () => {
 	const source = database();
-	addUserWithMessages(source, "u1", "u1@example.test");
-	const bytes = await exportedBytes(source);
+	seed(source);
+	const bytes = new Uint8Array(await backup.exportDatabaseRecords(d1(source)));
+	const document = JSON.parse(new TextDecoder().decode(bytes));
+	assert.equal(document.version, 2);
+
+	const fromMemory = database();
+	await restoreDatabaseRecords(d1(fromMemory), bytes.buffer, { bucket: memoryBucket() });
+	const expected = contents(fromMemory);
+
+	const { bucket, opened } = streamingBucket();
+	await bucket.put("backups/one.json", bytes);
+	const streamed = database();
+	// An installation with different data, which the restore replaces.
+	streamed.prepare("UPDATE messages SET subject = 'Changed here' WHERE id = 'msg1'").run();
+	streamed.prepare("UPDATE contacts SET email = 'renamed@example.org' WHERE id = 'c1'").run();
+	streamed.prepare("UPDATE users SET name = 'Changed here' WHERE id = 'u2'").run();
+	assert.notDeepEqual(contents(streamed).users, expected.users);
+
+	const result = await restoreStoredBackup({ DB: d1(streamed), BUCKET: bucket }, "backups/one.json", {});
+	assert.match(result.safetyBackupKey, /pre-restore\//);
+	assert.deepEqual(contents(streamed), expected);
+	// Counted, checked and inserted: three reads, none of which held the document.
+	assert.equal(opened.get("backups/one.json"), 3);
+});
+
+test("a damaged backup in storage is refused before anything is deleted", async () => {
+	const source = database();
+	seed(source);
+	const whole = new TextDecoder().decode(new Uint8Array(await backup.exportDatabaseRecords(d1(source))));
+	for (const [name, text, message] of [
+		["truncated", whole.slice(0, Math.floor(whole.length / 2)), /not a valid Mailflare backup/],
+		["corrupt record", whole.replace('"email":"friend@example.org"', '"email":{"nested":true}'), /invalid contacts record/],
+		["older format", whole.replace('"version":2', '"version":1'), /older format/],
+	]) {
+		const { bucket } = streamingBucket();
+		await bucket.put(`backups/${name}.json`, new TextEncoder().encode(text));
+		const target = database();
+		seed(target);
+		const before = contents(target);
+		const writes = bucket.puts.length;
+		await assert.rejects(restoreStoredBackup({ DB: d1(target), BUCKET: bucket }, `backups/${name}.json`, {}), message, name);
+		assert.deepEqual(contents(target), before, `${name}: nothing changed`);
+		assert.equal(bucket.puts.length, writes, `${name}: no safety copy was needed`);
+	}
+});
+
+test("the installation can keep its own plugin states, and the preview of a stored backup leads to its restore", async () => {
+	const source = database();
+	seed(source);
+	const bytes = new Uint8Array(await backup.exportDatabaseRecords(d1(source)));
+	const { bucket } = streamingBucket();
+	await bucket.put("backups/two.json", bytes);
 
 	const target = database();
-	await restoreDatabaseBackupStream(d1(target), () => Promise.resolve(streamOf(bytes, 7)));
+	seed(target);
+	target.prepare("UPDATE plugin_states SET enabled = 0 WHERE plugin_id = 'app-drive'").run();
+	target.prepare("INSERT INTO plugin_states (plugin_id, enabled, updated_at) VALUES ('app-calls', 1, 1)").run();
+	target.prepare("DELETE FROM messages WHERE id = 'msg2'").run();
+	target.prepare("INSERT INTO backups (id, status, trigger, r2_key, created_at) VALUES ('backup-1', 'completed', 'manual', 'backups/two.json', 1)").run();
+	const env = { DB: d1(target), BUCKET: bucket };
 
-	assert.equal(target.prepare("SELECT COUNT(*) AS count FROM users").get().count, 1);
-	assert.equal(target.prepare("SELECT COUNT(*) AS count FROM passkey_credentials").get().count, 1);
-	assert.equal(target.prepare("SELECT passkey_count FROM users WHERE id = 'u1'").get().passkey_count, 1);
-	assert.equal(target.prepare("SELECT COUNT(*) AS count FROM messages").get().count, 3);
-	const bodies = target.prepare("SELECT id, html_body FROM messages ORDER BY id").all();
-	const expected = source.prepare("SELECT id, html_body FROM messages ORDER BY id").all();
-	assert.deepEqual(bodies, expected);
-});
+	assert.equal(await previewStoredBackup(env, "missing"), null);
+	const preview = await previewStoredBackup(env, "backup-1");
+	assert.ok(preview.token, "the preview carries the token the restore checks");
+	assert.ok(Array.isArray(preview.conflicts), "the preview lists what needs a decision");
 
-test("a corrupted record aborts during validation, before any data is torn down", async () => {
-	const source = database();
-	addUserWithMessages(source, "u1", "u1@example.test");
-	const bytes = await exportedBytes(source);
-	const broken = bytes.toString("utf8").replace(/"passkey_credentials":\[\{/, '"passkey_credentials":[X{');
+	// Without the token of the current preview, nothing is restored.
+	await assert.rejects(restoreStoredWithChoices(env, "backup-1", { token: "stale" }), /changed since the preview|Choose an option/);
+	const done = await restoreStoredWithChoices(env, "backup-1", { token: preview.token, useBackupStates: [] });
+	assert.match(done.safetyBackupKey, /pre-restore\//);
+	assert.equal(target.prepare("SELECT count(*) AS n FROM messages").get().n, 3, "the backup's messages are back");
+	assert.deepEqual(target.prepare("SELECT plugin_id, enabled FROM plugin_states ORDER BY plugin_id").all(), [
+		{ plugin_id: "app-calls", enabled: 1 },
+		{ plugin_id: "app-drive", enabled: 0 },
+	], "this installation's own states were kept");
 
-	const target = database();
-	addUser(target, "u2", "u2@example.test");
-	await assert.rejects(
-		restoreDatabaseBackupStream(d1(target), () => Promise.resolve(streamOf(Buffer.from(broken), 64))),
-		/not a valid Mailflare backup/,
-	);
-	const [user] = target.prepare("SELECT id FROM users").all();
-	assert.equal(user.id, "u2", "validation must run before the teardown touches anything");
-});
-
-test("a backup carrying legacy tables is rejected with a pointer to the file restore", async () => {
-	const source = database();
-	addUserWithMessages(source, "u1", "u1@example.test");
-	const bytes = await exportedBytes(source);
-	const poisoned = bytes.toString("utf8").replace('"tables":{', '"tables":{"message_bodies":[],');
-
-	const target = database();
-	addUser(target, "u2", "u2@example.test");
-	await assert.rejects(
-		restoreDatabaseBackupStream(d1(target), () => Promise.resolve(streamOf(Buffer.from(poisoned), 64))),
-		/predates the streaming restore format/,
-	);
-	assert.equal(target.prepare("SELECT COUNT(*) AS count FROM users").get().count, 1);
-});
-
-test("a backup missing a table group, or older than format 2, points at the file restore", async () => {
-	const source = database();
-	addUserWithMessages(source, "u1", "u1@example.test");
-	const partial = Buffer.from(await exportDatabaseRecords(d1(source), ["drive"]));
-	const older = Buffer.from((await exportedBytes(source)).toString("utf8").replace('"version":2', '"version":1'));
-
-	const target = database();
-	await assert.rejects(
-		restoreDatabaseBackupStream(d1(target), () => Promise.resolve(streamOf(partial, 64))),
-		/includes every table group/,
-	);
-	await assert.rejects(
-		restoreDatabaseBackupStream(d1(target), () => Promise.resolve(streamOf(older, 64))),
-		/Streaming restore supports format 2/,
-	);
-	assert.equal(target.prepare("SELECT COUNT(*) AS count FROM users").get().count, 0, "rejections must never tear the database down");
-});
-
-test("a database missing tables the backup needs is rejected before the teardown", async () => {
-	const source = database();
-	addUserWithMessages(source, "u1", "u1@example.test");
-	const bytes = await exportedBytes(source);
-
-	const target = database();
-	addUser(target, "u2", "u2@example.test");
-	target.exec("DROP TABLE passkey_credentials");
-	await assert.rejects(
-		restoreDatabaseBackupStream(d1(target), () => Promise.resolve(streamOf(bytes, 64))),
-		/Apply pending database migrations before restoring passkeys/,
-	);
-	assert.equal(target.prepare("SELECT COUNT(*) AS count FROM users").get().count, 1);
+	// The restore replaced the installation's own records too, so the backup is no longer listed.
+	await assert.rejects(restoreStoredWithChoices(env, "backup-1", { token: preview.token }), /Backup not found/);
 });

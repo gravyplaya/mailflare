@@ -1,3 +1,4 @@
+-- This fork once repeated changes that upstream migrations 0005 to 0007 already make (users.calendar_enabled and drive_enabled, api_keys.key_sha256 and its index, messages.has_unsubscribe). Those lines are removed here so a fresh database applies this file after them; a database that already ran it is unaffected, because the columns exist either way. The file keeps its name: applied migrations are recorded by name.
 CREATE TABLE "linked_accounts" (
 	"id" text PRIMARY KEY NOT NULL,
 	"user_id" text NOT NULL,
@@ -34,7 +35,6 @@ CREATE TABLE "muted_threads" (
 	"created_at" bigint NOT NULL
 );
 --> statement-breakpoint
-ALTER TABLE "api_keys" ADD COLUMN "key_sha256" text;--> statement-breakpoint
 ALTER TABLE "calendar_events" ADD COLUMN "source" text DEFAULT 'local' NOT NULL;--> statement-breakpoint
 ALTER TABLE "calendar_events" ADD COLUMN "external_ref" text;--> statement-breakpoint
 ALTER TABLE "calendar_events" ADD COLUMN "source_label" text;--> statement-breakpoint
@@ -42,9 +42,6 @@ ALTER TABLE "calendar_events" ADD COLUMN "ical_uid" text;--> statement-breakpoin
 ALTER TABLE "contacts" ADD COLUMN "priority" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "contacts" ADD COLUMN "approved" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "messages" ADD COLUMN "done" boolean DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE "messages" ADD COLUMN "has_unsubscribe" boolean DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE "users" ADD COLUMN "calendar_enabled" boolean DEFAULT true NOT NULL;--> statement-breakpoint
-ALTER TABLE "users" ADD COLUMN "drive_enabled" boolean DEFAULT true NOT NULL;--> statement-breakpoint
 ALTER TABLE "users" ADD COLUMN "ai_spam_protection_enabled" boolean DEFAULT true NOT NULL;--> statement-breakpoint
 ALTER TABLE "users" ADD COLUMN "gatekeeper_enabled" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "linked_accounts" ADD CONSTRAINT "linked_accounts_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -58,5 +55,4 @@ CREATE INDEX "linked_accounts_mailbox_idx" ON "linked_accounts" USING btree ("ma
 CREATE UNIQUE INDEX "linked_calendars_account_calendar_idx" ON "linked_calendars" USING btree ("connected_account_id","calendar_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "muted_threads_mailbox_thread_idx" ON "muted_threads" USING btree ("mailbox_id","thread_id");--> statement-breakpoint
 CREATE INDEX "muted_threads_user_idx" ON "muted_threads" USING btree ("user_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "api_keys_key_sha256_idx" ON "api_keys" USING btree ("key_sha256");--> statement-breakpoint
 CREATE UNIQUE INDEX "calendar_events_external_ref_idx" ON "calendar_events" USING btree ("external_ref");
