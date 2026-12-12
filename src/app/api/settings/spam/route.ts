@@ -12,7 +12,7 @@ export async function GET(request: Request) {
 	const env = getEnv();
 	const auth = await requireSessionUser(env, request);
 	if (auth.error) return auth.error;
-	return NextResponse.json({ enabled: auth.user.spamProtectionEnabled, strictness: auth.user.spamStrictness });
+	return NextResponse.json({ enabled: auth.user.spamProtectionEnabled, strictness: auth.user.spamStrictness, aiEnabled: auth.user.aiSpamProtectionEnabled });
 }
 
 export async function PATCH(request: Request) {
@@ -28,6 +28,7 @@ export async function PATCH(request: Request) {
 	const changes: Partial<typeof users.$inferInsert> = {};
 	if (input.enabled !== undefined) changes.spamProtectionEnabled = input.enabled;
 	if (input.strictness !== undefined) changes.spamStrictness = input.strictness;
+	if (input.aiEnabled !== undefined) changes.aiSpamProtectionEnabled = input.aiEnabled;
 	await getDb(env).update(users).set(changes).where(eq(users.id, auth.user.id));
-	return NextResponse.json({ enabled: input.enabled ?? auth.user.spamProtectionEnabled, strictness: input.strictness ?? auth.user.spamStrictness });
+	return NextResponse.json({ enabled: input.enabled ?? auth.user.spamProtectionEnabled, strictness: input.strictness ?? auth.user.spamStrictness, aiEnabled: input.aiEnabled ?? auth.user.aiSpamProtectionEnabled });
 }

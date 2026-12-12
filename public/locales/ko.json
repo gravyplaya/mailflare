@@ -3360,5 +3360,7 @@
 	"system.app.notFound": "This app is not in this build.",
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is chosen. The next build fetches it and runs its migrations after the deploy.",
-	"editor.insertImage": "이미지 삽입"
+	"editor.insertImage": "이미지 삽입",
+	"settings.spam.aiTitle": "AI 스팸 필터",
+	"settings.spam.aiDescription": "AI 모델로 수신 메시지를 분류합니다. 아는 보낸 사람이 AI만으로 스팸으로 분류되지 않습니다."
 }

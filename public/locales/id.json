@@ -3346,5 +3346,7 @@
 	"system.app.notFound": "This app is not in this build.",
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is chosen. The next build fetches it and runs its migrations after the deploy.",
-	"editor.insertImage": "Sisipkan gambar"
+	"editor.insertImage": "Sisipkan gambar",
+	"settings.spam.aiTitle": "Penyaring spam AI",
+	"settings.spam.aiDescription": "Mengelompokkan pesan masuk dengan model AI. Pengirim yang Anda kenal tidak perlu otomatis masuk spam oleh AI saja."
 }

@@ -425,8 +425,9 @@ export const updateShortcutsSettingsSchema = z.object({
 
 export const updateSpamSettingsSchema = z.object({
 	enabled: z.boolean().optional(),
+	aiEnabled: z.boolean().optional(),
 	strictness: z.enum(["relaxed", "normal", "strict"]).optional(),
-}).refine((value) => value.enabled !== undefined || value.strictness !== undefined, { message: "Nothing to update" });
+}).refine((value) => value.enabled !== undefined || value.strictness !== undefined || value.aiEnabled !== undefined, { message: "Nothing to update" });
 
 export const updateTrashRetentionSettingsSchema = z.object({
 	days: z.number().int().min(1).max(365).nullable(),

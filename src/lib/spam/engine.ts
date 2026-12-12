@@ -6,6 +6,7 @@ import { getEmailAddress } from "@/lib/email/address";
 import { analyzeAuthentication } from "./analyzers/authentication";
 import { analyzeImpersonation } from "./analyzers/impersonation";
 import { extractSenderIp } from "./domain-utils";
+import { aiClassificationSignal, classifyWithAi } from "./analyzers/ai";
 import { getReputationKeys } from "./analyzers/reputation";
 import { findHeader } from "./analyzers/utils";
 import { analyzeSolicitation } from "./analyzers/solicitation";
@@ -68,6 +69,22 @@ export async function analyzeSpam(db: AppDatabase, input: SpamAnalysisInput): Pr
 	}
 	if (!authPolicyReason && (contact?.source === "manual" || contact?.source === "import")) signals.push({ id: "manual_contact", score: SPAM_WEIGHTS.relationships.manuallySavedContact, reason: "Sender is in your saved or imported contacts" });
 	if (!authPolicyReason && contact?.source === "outbound") signals.push({ id: "previously_sent", score: SPAM_WEIGHTS.relationships.previouslySentTo, reason: "You have previously sent email to this address" });
+
+	if (input.aiClassifier) {
+		const classification = await classifyWithAi(input.aiClassifier, {
+			sender,
+			subject: input.message.subject ?? "",
+			body: prepared.visibleText,
+			urlDomains: prepared.urlDomains,
+		});
+		if (classification) {
+			const cap = contact?.source === "manual" || contact?.source === "outbound"
+				? SPAM_WEIGHTS.ai.relationshipCap
+				: Number.POSITIVE_INFINITY;
+			const aiSignal = aiClassificationSignal(classification, cap);
+			if (aiSignal) signals.push(aiSignal);
+		}
+	}
 
 	const identities = getReputationKeys(input.message, fingerprint);
 	const reputationRecords = await Promise.all(identities.map(async (identity) => {

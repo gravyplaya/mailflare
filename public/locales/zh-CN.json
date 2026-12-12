@@ -3346,5 +3346,7 @@
 	"system.app.notFound": "This app is not in this build.",
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is chosen. The next build fetches it and runs its migrations after the deploy.",
-	"editor.insertImage": "插入图片"
+	"editor.insertImage": "插入图片",
+	"settings.spam.aiTitle": "AI 垃圾邮件过滤",
+	"settings.spam.aiDescription": "使用 AI 模型对收到的邮件分类。您认识的发件人不会仅凭 AI 就被归入垃圾邮件。"
 }

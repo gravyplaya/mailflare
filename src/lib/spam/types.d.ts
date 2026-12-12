@@ -34,6 +34,7 @@ export type SpamAnalysisInput = {
 	strictness?: SpamStrictness;
 	message: ParsedEmail;
 	intelligenceProvider?: SpamIntelligenceProvider;
+	aiClassifier?: SpamAiClassifier | null;
 };
 
 export type SpamAnalysisResult = {
@@ -62,6 +63,17 @@ export type SpamIntelligenceInput = {
 export interface SpamIntelligenceProvider {
 	check(input: SpamIntelligenceInput): Promise<SpamSignal[]>;
 }
+
+export type SpamAiChoice = "spam" | "suspicious" | "legitimate";
+
+export type SpamAiClassification = {
+	choice: SpamAiChoice;
+	probability: number;
+};
+
+export type SpamAiClassifier = {
+	classify(input: { sender: string; subject: string; body: string; urlDomains: string[] }): Promise<SpamAiClassification | null>;
+};
 
 export type SpamIntelligenceConfig = {
 	/** Spamhaus Data Query Service key; public Spamhaus mirrors refuse queries from public resolvers like ours. */

@@ -15,7 +15,13 @@ export const SPAM_WEIGHTS = {
 	blocklists: { ipListed: 30, ipDynamic: 12, domainSpam: 30, domainPhishOrMalware: 45, domainAbusedLegit: 10, urlMalware: 40 },
 	domainAge: { underWeek: 25, underMonth: 15, linkUnderWeek: 10 },
 	impersonation: { brandDisplayName: 18, addressInDisplayName: 12, lookalikeDomain: 30 },
+	ai: { autoFileConfidence: 0.9, suspectConfidence: 0.7, autoFile: 75, suspect: 45, relationshipCap: 45 },
 } as const;
+
+export const AI_SPAM_TIMEOUT_MS = 4_000;
+export const AI_SPAM_MAX_BODY_CHARS = 12_000;
+export const AI_MODEL_ID = "@cf/cloudflare/clef";
+export const AI_MODEL_SELECTOR = "clef";
 
 export const MAX_CANDIDATE_TOKENS = 500;
 export const MAX_BAYESIAN_TOKENS = 20;

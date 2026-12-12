@@ -3346,5 +3346,7 @@
 	"system.app.notFound": "This app is not in this build.",
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is chosen. The next build fetches it and runs its migrations after the deploy.",
-	"editor.insertImage": "画像を挿入"
+	"editor.insertImage": "画像を挿入",
+	"settings.spam.aiTitle": "AI スパムフィルター",
+	"settings.spam.aiDescription": "受信メッセージを AI モデルで分類します。知っている送信者が AI だけでスパムに振り分けられることはありません。"
 }

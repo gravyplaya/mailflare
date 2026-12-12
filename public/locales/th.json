@@ -3360,5 +3360,7 @@
 	"system.app.notFound": "This app is not in this build.",
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is chosen. The next build fetches it and runs its migrations after the deploy.",
-	"editor.insertImage": "แทรกภาพ"
+	"editor.insertImage": "แทรกภาพ",
+	"settings.spam.aiTitle": "ตัวกรองสแปม AI",
+	"settings.spam.aiDescription": "จัดหมวดหมู่ข้อความที่เข้ามาด้วยโมเดล AI ผู้ส่งที่คุณรู้จักจะไม่ถูกจัดเป็นสแปมโดย AI เพียงอย่างเดียว"
 }

@@ -3346,5 +3346,7 @@
 	"system.app.notFound": "This app is not in this build.",
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is chosen. The next build fetches it and runs its migrations after the deploy.",
-	"editor.insertImage": "Chèn ảnh"
+	"editor.insertImage": "Chèn ảnh",
+	"settings.spam.aiTitle": "Bộ lọc thư rác AI",
+	"settings.spam.aiDescription": "Phân loại thư đến bằng mô hình AI. Người gửi bạn biết không bao giờ bị xếp vào thư rác chỉ bởi AI."
 }

@@ -3369,5 +3369,7 @@
 	"system.app.notFound": "This app is not in this build.",
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is chosen. The next build fetches it and runs its migrations after the deploy.",
-	"editor.insertImage": "छवि डालें"
+	"editor.insertImage": "छवि डालें",
+	"settings.spam.aiTitle": "AI स्पैम फ़िल्टर",
+	"settings.spam.aiDescription": "आने वाले संदेशों को AI मॉडल से वर्गीकृत करता है। आपके जानकार प्रेषक केवल AI के कारण स्पैम नहीं होते।"
 }

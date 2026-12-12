@@ -3369,5 +3369,7 @@
 	"system.app.notFound": "This app is not in this build.",
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is chosen. The next build fetches it and runs its migrations after the deploy.",
-	"editor.insertImage": "Insert image"
+	"editor.insertImage": "Insert image",
+	"settings.spam.aiTitle": "AI Spam Filter",
+	"settings.spam.aiDescription": "Classify incoming messages with an AI model. Senders you know are never auto-filed to spam by the AI alone."
 }
