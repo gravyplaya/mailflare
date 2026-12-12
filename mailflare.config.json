@@ -18,6 +18,7 @@
 		"db-postgres": "1.0.0",
 		"db-postgres-js": "1.0.0",
 		"email-cloudflare": "1.0.0",
+		"email-imap": "1.0.0",
 		"email-resend": "1.0.0",
 		"email-ses": "1.0.0",
 		"storage-r2": "1.0.0",
