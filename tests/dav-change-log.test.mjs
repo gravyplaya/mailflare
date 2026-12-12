@@ -178,7 +178,10 @@ test("a card update that leaves every watched value unchanged writes nothing", (
 
 // A column added to calendar_events without recreating the triggers would silently stop ETags and sync tokens moving.
 test("every calendar_events column is watched by the triggers of all three migrations", () => {
-	const unwatched = new Set(["id", "created_at", "last_reminded_start"]);
+	// This fork's migrations 0054 and 0055 also left `source`, `external_ref`, `source_label` and `ical_uid` on
+	// calendar_events. Nothing writes them: the calendar sync plugin keeps its own mapping in its own tables. They are
+	// never part of a synced event, so they need no change row.
+	const unwatched = new Set(["id", "created_at", "last_reminded_start", "source", "external_ref", "source_label", "ical_uid"]);
 	const columns = database().prepare("PRAGMA table_info(calendar_events)").all().map((c) => c.name).filter((name) => !unwatched.has(name)).sort();
 	for (const file of ["migrations/0116_calendar_event_rrule.sql", "migrations-pg/0040_calendar_event_rrule.sql", "migrations-mysql/0040_calendar_event_rrule.sql"]) {
 		const sql = readFileSync(new URL(`../drizzle/${file}`, import.meta.url), "utf8");

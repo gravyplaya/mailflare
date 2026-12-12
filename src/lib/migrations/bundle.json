@@ -490,11 +490,26 @@
       ]
     },
     {
+      "name": "0051_add_ai_spam_protection.sql",
+      "statements": [
+        "ALTER TABLE `users` ADD `ai_spam_protection_enabled` integer DEFAULT true NOT NULL;"
+      ]
+    },
+    {
       "name": "0051_add_outbound_provider.sql",
       "statements": [
         "ALTER TABLE `domains` ADD `sending_provider` text DEFAULT 'none' NOT NULL;",
         "UPDATE `domains` SET `sending_provider` = 'cloudflare' WHERE `sending_requested` = 1 OR `sending_enabled` = 1 OR `sending_subdomain_tag` IS NOT NULL;",
         "ALTER TABLE `app_settings` ADD `resend_api_key` text;"
+      ]
+    },
+    {
+      "name": "0052_add_linked_accounts.sql",
+      "statements": [
+        "CREATE TABLE `linked_accounts` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`user_id` text NOT NULL,\n\t`mailbox_id` text NOT NULL,\n\t`provider` text DEFAULT 'gmail' NOT NULL,\n\t`connected_account_id` text NOT NULL,\n\t`email_address` text,\n\t`destination` text DEFAULT 'system:inbox' NOT NULL,\n\t`enabled` integer DEFAULT true NOT NULL,\n\t`last_synced_at` integer,\n\t`last_error` text,\n\t`created_at` integer NOT NULL,\n\tFOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`mailbox_id`) REFERENCES `mailboxes`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+        "CREATE UNIQUE INDEX `linked_accounts_provider_account_idx` ON `linked_accounts` (`provider`,`connected_account_id`);",
+        "CREATE INDEX `linked_accounts_user_idx` ON `linked_accounts` (`user_id`);",
+        "CREATE INDEX `linked_accounts_mailbox_idx` ON `linked_accounts` (`mailbox_id`);"
       ]
     },
     {
@@ -508,6 +523,12 @@
       ]
     },
     {
+      "name": "0053_add_linked_account_sync_cursor.sql",
+      "statements": [
+        "ALTER TABLE `linked_accounts` ADD `sync_cursor` text;"
+      ]
+    },
+    {
       "name": "0053_add_trash_retention.sql",
       "statements": [
         "ALTER TABLE `users` ADD `trash_retention_days` integer;",
@@ -516,6 +537,17 @@
         "UPDATE `messages` SET `trashed_at` = CAST(strftime('%s', 'now') AS integer) WHERE `status` IN ('trash', 'spam');",
         "CREATE TRIGGER `messages_trashed_at_ai` AFTER INSERT ON `messages` WHEN new.`status` IN ('trash', 'spam') BEGIN\n\tUPDATE `messages` SET `trashed_at` = CAST(strftime('%s', 'now') AS integer) WHERE `rowid` = new.`rowid`;\nEND;",
         "CREATE TRIGGER `messages_trashed_at_au` AFTER UPDATE OF `status` ON `messages` WHEN (new.`status` IN ('trash', 'spam')) <> (old.`status` IN ('trash', 'spam')) BEGIN\n\tUPDATE `messages` SET `trashed_at` = CASE WHEN new.`status` IN ('trash', 'spam') THEN CAST(strftime('%s', 'now') AS integer) ELSE NULL END WHERE `rowid` = new.`rowid`;\nEND;"
+      ]
+    },
+    {
+      "name": "0054_add_linked_calendars.sql",
+      "statements": [
+        "CREATE TABLE `linked_calendars` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`user_id` text NOT NULL,\n\t`connected_account_id` text NOT NULL,\n\t`calendar_id` text DEFAULT 'primary' NOT NULL,\n\t`calendar_summary` text,\n\t`sync_token` text,\n\t`last_synced_at` integer,\n\t`last_error` text,\n\t`created_at` integer NOT NULL,\n\tFOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+        "CREATE UNIQUE INDEX `linked_calendars_account_calendar_idx` ON `linked_calendars` (`connected_account_id`,`calendar_id`);",
+        "ALTER TABLE `calendar_events` ADD `source` text DEFAULT 'local' NOT NULL;",
+        "ALTER TABLE `calendar_events` ADD `external_ref` text;",
+        "ALTER TABLE `calendar_events` ADD `ical_uid` text;",
+        "CREATE UNIQUE INDEX `calendar_events_external_ref_idx` ON `calendar_events` (`external_ref`);"
       ]
     },
     {
@@ -539,9 +571,27 @@
       ]
     },
     {
+      "name": "0055_add_event_source_label.sql",
+      "statements": [
+        "ALTER TABLE `calendar_events` ADD `source_label` text;"
+      ]
+    },
+    {
       "name": "0056_add_drive_upload_id.sql",
       "statements": [
         "ALTER TABLE `drive_items` ADD `upload_id` text;"
+      ]
+    },
+    {
+      "name": "0056_add_focus_triage.sql",
+      "statements": [
+        "ALTER TABLE `users` ADD COLUMN `gatekeeper_enabled` integer NOT NULL DEFAULT 0;",
+        "ALTER TABLE `contacts` ADD COLUMN `priority` integer NOT NULL DEFAULT 0;",
+        "ALTER TABLE `contacts` ADD COLUMN `approved` integer NOT NULL DEFAULT 0;",
+        "ALTER TABLE `messages` ADD COLUMN `done` integer NOT NULL DEFAULT 0;",
+        "CREATE TABLE `muted_threads` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`user_id` text NOT NULL REFERENCES `users`(`id`) ON DELETE cascade,\n\t`mailbox_id` text NOT NULL REFERENCES `mailboxes`(`id`) ON DELETE cascade,\n\t`thread_id` text NOT NULL,\n\t`auto_archive` integer NOT NULL DEFAULT 0,\n\t`created_at` integer NOT NULL\n);",
+        "CREATE UNIQUE INDEX `muted_threads_mailbox_thread_idx` ON `muted_threads` (`mailbox_id`, `thread_id`);",
+        "CREATE INDEX `muted_threads_user_idx` ON `muted_threads` (`user_id`);"
       ]
     },
     {
@@ -653,10 +703,10 @@
     {
       "name": "0071_add_follow_ups.sql",
       "statements": [
-        "CREATE TABLE `follow_ups` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`message_id` text NOT NULL,\n\t`user_id` text NOT NULL,\n\t`due_at` integer NOT NULL,\n\t`status` text DEFAULT 'pending' NOT NULL,\n\t`created_at` integer NOT NULL,\n\tFOREIGN KEY (`message_id`) REFERENCES `messages`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade\n);",
-        "CREATE UNIQUE INDEX `follow_ups_message_idx` ON `follow_ups` (`message_id`);",
-        "CREATE INDEX `follow_ups_status_due_idx` ON `follow_ups` (`status`,`due_at`);",
-        "CREATE INDEX `follow_ups_user_status_idx` ON `follow_ups` (`user_id`,`status`);"
+        "CREATE TABLE IF NOT EXISTS `follow_ups` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`message_id` text NOT NULL,\n\t`user_id` text NOT NULL,\n\t`due_at` integer NOT NULL,\n\t`status` text DEFAULT 'pending' NOT NULL,\n\t`created_at` integer NOT NULL,\n\tFOREIGN KEY (`message_id`) REFERENCES `messages`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `follow_ups_message_idx` ON `follow_ups` (`message_id`);",
+        "CREATE INDEX IF NOT EXISTS `follow_ups_status_due_idx` ON `follow_ups` (`status`,`due_at`);",
+        "CREATE INDEX IF NOT EXISTS `follow_ups_user_status_idx` ON `follow_ups` (`user_id`,`status`);"
       ]
     },
     {
@@ -790,6 +840,16 @@
         "CREATE INDEX `conversation_notes_mailbox_thread_idx` ON `conversation_notes` (`mailbox_id`,`thread_key`,`created_at`);",
         "CREATE INDEX `conversation_notes_message_idx` ON `conversation_notes` (`message_id`);",
         "CREATE INDEX `conversation_notes_author_idx` ON `conversation_notes` (`author_user_id`);"
+      ]
+    },
+    {
+      "name": "0084_add_follow_ups.sql",
+      "statements": [
+        "DROP TABLE IF EXISTS `follow_ups`;",
+        "CREATE TABLE `follow_ups` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`message_id` text NOT NULL,\n\t`user_id` text NOT NULL,\n\t`due_at` integer NOT NULL,\n\t`status` text DEFAULT 'pending' NOT NULL,\n\t`created_at` integer NOT NULL,\n\tFOREIGN KEY (`message_id`) REFERENCES `messages`(`id`) ON UPDATE no action ON DELETE cascade,\n\tFOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+        "CREATE UNIQUE INDEX `follow_ups_message_idx` ON `follow_ups` (`message_id`);",
+        "CREATE INDEX `follow_ups_status_due_idx` ON `follow_ups` (`status`,`due_at`);",
+        "CREATE INDEX `follow_ups_user_status_idx` ON `follow_ups` (`user_id`,`status`);"
       ]
     },
     {

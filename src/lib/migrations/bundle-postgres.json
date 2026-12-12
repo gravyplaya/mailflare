@@ -340,6 +340,35 @@
       ]
     },
     {
+      "name": "0008_talented_jack_flag.sql",
+      "statements": [
+        "CREATE TABLE \"linked_accounts\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"user_id\" text NOT NULL,\n\t\"mailbox_id\" text NOT NULL,\n\t\"provider\" text DEFAULT 'gmail' NOT NULL,\n\t\"connected_account_id\" text NOT NULL,\n\t\"email_address\" text,\n\t\"destination\" text DEFAULT 'system:inbox' NOT NULL,\n\t\"enabled\" boolean DEFAULT true NOT NULL,\n\t\"sync_cursor\" text,\n\t\"last_synced_at\" bigint,\n\t\"last_error\" text,\n\t\"created_at\" bigint NOT NULL\n);",
+        "CREATE TABLE \"linked_calendars\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"user_id\" text NOT NULL,\n\t\"connected_account_id\" text NOT NULL,\n\t\"calendar_id\" text DEFAULT 'primary' NOT NULL,\n\t\"calendar_summary\" text,\n\t\"sync_token\" text,\n\t\"last_synced_at\" bigint,\n\t\"last_error\" text,\n\t\"created_at\" bigint NOT NULL\n);",
+        "CREATE TABLE \"muted_threads\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"user_id\" text NOT NULL,\n\t\"mailbox_id\" text NOT NULL,\n\t\"thread_id\" text NOT NULL,\n\t\"auto_archive\" boolean DEFAULT false NOT NULL,\n\t\"created_at\" bigint NOT NULL\n);",
+        "ALTER TABLE \"calendar_events\" ADD COLUMN \"source\" text DEFAULT 'local' NOT NULL;",
+        "ALTER TABLE \"calendar_events\" ADD COLUMN \"external_ref\" text;",
+        "ALTER TABLE \"calendar_events\" ADD COLUMN \"source_label\" text;",
+        "ALTER TABLE \"calendar_events\" ADD COLUMN \"ical_uid\" text;",
+        "ALTER TABLE \"contacts\" ADD COLUMN \"priority\" boolean DEFAULT false NOT NULL;",
+        "ALTER TABLE \"contacts\" ADD COLUMN \"approved\" boolean DEFAULT false NOT NULL;",
+        "ALTER TABLE \"messages\" ADD COLUMN \"done\" boolean DEFAULT false NOT NULL;",
+        "ALTER TABLE \"users\" ADD COLUMN \"ai_spam_protection_enabled\" boolean DEFAULT true NOT NULL;",
+        "ALTER TABLE \"users\" ADD COLUMN \"gatekeeper_enabled\" boolean DEFAULT false NOT NULL;",
+        "ALTER TABLE \"linked_accounts\" ADD CONSTRAINT \"linked_accounts_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+        "ALTER TABLE \"linked_accounts\" ADD CONSTRAINT \"linked_accounts_mailbox_id_mailboxes_id_fk\" FOREIGN KEY (\"mailbox_id\") REFERENCES \"public\".\"mailboxes\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+        "ALTER TABLE \"linked_calendars\" ADD CONSTRAINT \"linked_calendars_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+        "ALTER TABLE \"muted_threads\" ADD CONSTRAINT \"muted_threads_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+        "ALTER TABLE \"muted_threads\" ADD CONSTRAINT \"muted_threads_mailbox_id_mailboxes_id_fk\" FOREIGN KEY (\"mailbox_id\") REFERENCES \"public\".\"mailboxes\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+        "CREATE UNIQUE INDEX \"linked_accounts_provider_account_idx\" ON \"linked_accounts\" USING btree (\"provider\",\"connected_account_id\");",
+        "CREATE INDEX \"linked_accounts_user_idx\" ON \"linked_accounts\" USING btree (\"user_id\");",
+        "CREATE INDEX \"linked_accounts_mailbox_idx\" ON \"linked_accounts\" USING btree (\"mailbox_id\");",
+        "CREATE UNIQUE INDEX \"linked_calendars_account_calendar_idx\" ON \"linked_calendars\" USING btree (\"connected_account_id\",\"calendar_id\");",
+        "CREATE UNIQUE INDEX \"muted_threads_mailbox_thread_idx\" ON \"muted_threads\" USING btree (\"mailbox_id\",\"thread_id\");",
+        "CREATE INDEX \"muted_threads_user_idx\" ON \"muted_threads\" USING btree (\"user_id\");",
+        "CREATE UNIQUE INDEX \"calendar_events_external_ref_idx\" ON \"calendar_events\" USING btree (\"external_ref\");"
+      ]
+    },
+    {
       "name": "0009_calendar_invitations.sql",
       "statements": [
         "ALTER TABLE \"calendar_events\" ADD COLUMN \"response_status\" text;",
