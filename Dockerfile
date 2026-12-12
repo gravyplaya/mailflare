@@ -17,6 +17,9 @@ RUN npm ci --ignore-scripts && npm rebuild better-sqlite3
 # The plugins are downloaded into packages/plugin-<id> and linked into node_modules.
 COPY scripts/fetch-plugins.mjs scripts/fetch-plugins-utils.mjs scripts/resolve-plugins-utils.mjs scripts/plugin-migration-files.mjs ./scripts/
 COPY src/lib/plugins/migration-sql.mjs ./src/lib/plugins/migration-sql.mjs
+# This fork's own plugins are kept in the repository (scripts/fork-plugins.mjs): copied before the download, which
+# then leaves them alone.
+COPY packages/plugin-app-calendar-sync ./packages/plugin-app-calendar-sync
 # A mirror for plugin repositories (default: github.com), for builds that cannot reach GitHub.
 ARG MAILFLARE_PLUGIN_REPOSITORY_BASE
 ENV MAILFLARE_PLUGIN_REPOSITORY_BASE=$MAILFLARE_PLUGIN_REPOSITORY_BASE

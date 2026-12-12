@@ -366,3 +366,69 @@ export type DatabaseDriverConnector = {
 };
 
 export type { DatabaseOpenOptions, SqlExecutor, SqlQueryResult, SqlRowMode } from "../../db/drivers/types";
+
+/**
+ * What the Calendar app offers a sync plugin as `calendar.sync.v1`: writes to the events an external calendar owns.
+ * Mailflare never calls these for its own events; a sync plugin uses them to mirror a linked calendar. The four
+ * link fields live on every event: `source` ("google"), `externalRef`, `sourceLabel` and `icalUid`.
+ */
+export type CalendarSyncEventValues = {
+	userId: string;
+	/** `google:{connectedAccountId}:{eventId}`: identifies the external copy. */
+	externalRef: string;
+	source: string;
+	/** Name of the external calendar, shown with the event. */
+	sourceLabel: string | null;
+	/** iCalendar UID, so the same meeting is not stored twice when it also arrived as an invitation. */
+	icalUid: string | null;
+	title: string;
+	description: string;
+	location: string;
+	/** Comma-separated guest addresses. */
+	attendees: string;
+	repeat: "none" | "daily" | "weekly" | "monthly" | "weekdays";
+	repeatDays: string;
+	repeatAnchorDay: number | null;
+	repeatUntil: Date | null;
+	timeZone: string | null;
+	startsAt: Date;
+	endsAt: Date;
+};
+
+export type CalendarSyncStoredEvent = { id: string; externalRef: string | null; repeat: string; startsAt: Date; excludedOccurrences: string };
+
+export type CalendarSyncServiceV1 = {
+	/** Inserts the external event, or updates the local copy. The external calendar wins on content and times. */
+	upsertExternal(env: unknown, event: CalendarSyncEventValues): Promise<"inserted" | "updated">;
+	/** One external event's local copy, or null. */
+	getExternal(env: unknown, externalRef: string): Promise<CalendarSyncStoredEvent | null>;
+	/** Removes the local copy of an external event, with its overrides. */
+	removeExternal(env: unknown, externalRef: string): Promise<boolean>;
+	/** The local copies of one external calendar's events that start in [from, to]. */
+	listExternal(env: unknown, userId: string, source: string, from: Date, to: Date): Promise<CalendarSyncStoredEvent[]>;
+	/** Drops one occurrence of a repeating external event without ending the series. */
+	excludeOccurrence(env: unknown, eventId: string, occurrenceMs: number): Promise<void>;
+	/** Marks an event made in Mailflare as having an external copy. */
+	linkLocal(env: unknown, eventId: string, link: { externalRef: string; source: string; sourceLabel: string | null }): Promise<void>;
+};
+
+/** An event as a sync provider sees it after a change made in Mailflare. */
+export type CalendarSyncChangedEvent = {
+	id: string;
+	userId: string;
+	externalRef: string | null;
+	title: string;
+	description: string;
+	location: string;
+	startsAt: Date;
+	endsAt: Date;
+	repeat: string;
+	repeatDays: string;
+	repeatUntil: Date | null;
+	timeZone: string | null;
+};
+
+/** What a sync plugin offers the Calendar app as `calendar-sync.v1`: it passes a change made here on to the external calendar. */
+export type CalendarSyncConsumerV1 = {
+	eventChanged(env: unknown, change: { action: "created" | "updated" | "deleted"; event: CalendarSyncChangedEvent }): Promise<void>;
+};

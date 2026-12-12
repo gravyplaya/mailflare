@@ -16,4 +16,6 @@ coverage
 docs/screenshots
 docs/demo.mp4
 src/pages
-packages
+# Downloaded plugins are fetched inside the image; this fork's own plugins come from the repository.
+packages/*
+!packages/plugin-app-calendar-sync

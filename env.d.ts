@@ -83,6 +83,10 @@ interface CloudflareEnv {
 	GITHUB_UPDATE_TOKEN?: string;
 	GITHUB_UPDATE_REF?: string;
 	GITHUB_UPDATE_REPO?: string;
+	/** Composio project API key; the Google Calendar sync plugin reaches linked Google accounts through it. */
+	COMPOSIO_API_KEY?: string;
+	/** Another Composio backend address (a regional or self-hosted one). */
+	COMPOSIO_BASE_URL?: string;
 	/** "node" when served by the self-hosted runtime in server/, "vercel" on Vercel; unset on Workers. */
 	MAILFLARE_RUNTIME?: "node" | "vercel";
 	/** Shared secret the Cloudflare email relay signs inbound webhooks with (self-hosted only). */

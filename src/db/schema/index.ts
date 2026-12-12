@@ -1081,6 +1081,14 @@ export const calendarEvents = sqliteTable(
 		davObjectId: text("dav_object_id"),
 		/** The CalDAV client sent a date without a time. Times are still stored midnight to midnight in the event zone. */
 		allDay: bool("all_day").notNull().default(false),
+		/** Where the event came from: "local", or "google" for one a sync plugin keeps in step with an external calendar. */
+		source: text("source").notNull().default("local"),
+		/** The external copy this event is kept in step with, `google:{connectedAccountId}:{eventId}`; null for a Mailflare event. */
+		externalRef: text("external_ref"),
+		/** Name of the external calendar an event was synced from. */
+		sourceLabel: text("source_label"),
+		/** iCalendar UID shared by an invitation and its external copy, so the same meeting is not stored twice. */
+		icalUid: text("ical_uid"),
 		createdAt: timestamp("created_at").notNull().$defaultFn(() => new Date()),
 		updatedAt: timestamp("updated_at").notNull().$defaultFn(() => new Date()),
 	},
@@ -1088,6 +1096,7 @@ export const calendarEvents = sqliteTable(
 		index("calendar_events_user_starts_idx").on(t.userId, t.startsAt),
 		index("calendar_events_mailbox_idx").on(t.mailboxId),
 		index("calendar_events_dav_object_idx").on(t.davObjectId),
+		uniqueIndex("calendar_events_external_ref_idx").on(t.externalRef),
 	],
 );
 
@@ -2157,6 +2166,30 @@ export const meetingLinks = sqliteTable("meeting_links", {
 	index("meeting_links_event_idx").on(t.eventId),
 ]);
 
+/**
+ * A Google Calendar the calendar sync plugin keeps in step with this account's calendar. The connection itself is a
+ * connected account of the installation's Composio project; Mailflare never sees Google's credentials.
+ */
+export const linkedCalendars = sqliteTable("linked_calendars", {
+	id: text("id").primaryKey(),
+	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	connectedAccountId: text("connected_account_id").notNull(),
+	calendarId: text("calendar_id").notNull().default("primary"),
+	calendarSummary: text("calendar_summary"),
+	/** Google events.list syncToken cursor for incremental sync. */
+	syncToken: text("sync_token"),
+	lastSyncedAt: timestamp("last_synced_at"),
+	lastError: text("last_error"),
+	createdAt: timestamp("created_at").notNull().$defaultFn(() => new Date()),
+}, (t) => [uniqueIndex("linked_calendars_account_calendar_idx").on(t.connectedAccountId, t.calendarId)]);
+
+/** The linked calendar a user wants events made in Mailflare added to as well (the calendar sync plugin). */
+export const calendarSyncTargets = sqliteTable("calendar_sync_targets", {
+	userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+	linkedCalendarId: text("linked_calendar_id").notNull().references(() => linkedCalendars.id, { onDelete: "cascade" }),
+	updatedAt: timestamp("updated_at").notNull().$defaultFn(() => new Date()),
+});
+
 export const schema = {
 	users,
 	domains,
@@ -2206,6 +2239,8 @@ export const schema = {
 	emailClientMessages,
 	pluginStates,
 	pluginRecords,
+	linkedCalendars,
+	calendarSyncTargets,
 	meetingLinks,
 	agentJobs,
 	agentDraftMetadata,

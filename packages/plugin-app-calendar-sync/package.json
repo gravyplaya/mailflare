@@ -1,0 +1,50 @@
+{
+	"name": "@mailflare/plugin-app-calendar-sync",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"mailflare": {
+		"id": "app-calendar-sync",
+		"name": "Google Calendar sync",
+		"description": "Keep linked Google Calendars in step with this calendar, through Composio.",
+		"kind": "app",
+		"legacy": false,
+		"requires": {
+			"app-calendar": "^1.0.0"
+		},
+		"uses": {},
+		"mailflare": ">=0.6.0",
+		"capabilities": [
+			"tables",
+			"env"
+		],
+		"tables": [
+			"linked_calendars",
+			"calendar_sync_targets"
+		],
+		"env": [
+			"COMPOSIO_API_KEY",
+			"COMPOSIO_BASE_URL"
+		],
+		"app": {
+			"href": "/calendar-sync",
+			"labelKey": "calendarSync.title",
+			"icon": "CalendarPlus",
+			"order": 25,
+			"routes": [
+			"calendar-sync"
+		],
+			"pages": [
+				"/calendar-sync"
+			]
+		},
+		"sdk": "^1.0.0",
+		"isolated": true
+	},
+	"dependencies": {
+		"@mailflare/plugin-sdk": "*"
+	}
+}
