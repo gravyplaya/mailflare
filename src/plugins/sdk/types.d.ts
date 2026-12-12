@@ -110,7 +110,11 @@ export type HookEvents = {
 	/** May only replace the HTML handed to the provider; the stored copy is never changed. */
 	"email:beforeDeliver": { event: BeforeDeliverEvent; result: { html?: string } | void };
 	"email:afterDeliver": { event: { messageId: string; from: string; to: string }; result: void };
-	"message:afterReceive": { event: { messageId: string; mailboxId: string }; result: void };
+	/**
+	 * `firstTimeSender` says whether the sender is new to the mailbox by the spam filter's rule (not a contact, and
+	 * not an address seen before); null when Mailflare could not tell. `userId` is the account that owns the mailbox.
+	 */
+	"message:afterReceive": { event: { messageId: string; mailboxId: string; userId: string; firstTimeSender: boolean | null }; result: void };
 	/** Extra fields per message id; core files them under `message.plugins[pluginId]`. */
 	"messages:decorateList": { event: DecorateListEvent; result: Record<string, Record<string, unknown>> | void };
 	/** Which mailboxes a view over all inboxes loads. May only narrow `mailboxIds`. */

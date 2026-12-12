@@ -87,6 +87,7 @@ src/plugins/generated-video.ts
 # Plugins, downloaded from their own repositories by scripts/fetch-plugins.mjs.
 # This fork's own plugins stay in the repository (see scripts/fork-plugins.mjs).
 /packages/*
+!/packages/plugin-app-gatekeeper/
 !/packages/plugin-app-calendar-sync/
 
 # The installation's own config: committed once as a starting point, then ignored so an update never replaces edits to it

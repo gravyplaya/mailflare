@@ -3578,6 +3578,7 @@
 	"gatekeeper.settings.firstTimeDescription": "Listed until you have corresponded with the sender a few times or saved them as a contact.",
 	"gatekeeper.settings.unapproved": "Mail from senders you have not approved",
 	"gatekeeper.settings.unapprovedDescription": "Listed until you approve the sender.",
+	"gatekeeper.noSubject": "(no subject)",
 	"plugins.update": "Update",
 	"plugins.bulk.selected": "{count} selected",
 	"plugins.bulk.actions": "Actions",

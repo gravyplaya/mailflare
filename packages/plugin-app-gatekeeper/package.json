@@ -1,0 +1,47 @@
+{
+	"name": "@mailflare/plugin-app-gatekeeper",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"mailflare": {
+		"id": "app-gatekeeper",
+		"name": "Gatekeeper",
+		"description": "A list of mail from senders you have not approved yet, or who are new to you.",
+		"kind": "app",
+		"legacy": false,
+		"requires": {
+			"app-email": "^1.0.0"
+		},
+		"uses": {},
+		"mailflare": ">=0.6.0",
+		"capabilities": [
+			"tables",
+			"messages:read"
+		],
+		"tables": [
+			"gatekeeper_senders",
+			"gatekeeper_items",
+			"gatekeeper_settings"
+		],
+		"app": {
+			"href": "/gatekeeper",
+			"labelKey": "gatekeeper.title",
+			"icon": "ShieldCheck",
+			"order": 15,
+			"routes": [
+				"gatekeeper"
+			],
+			"pages": [
+				"/gatekeeper"
+			]
+		},
+		"sdk": "^1.0.0",
+		"isolated": true
+	},
+	"dependencies": {
+		"@mailflare/plugin-sdk": "*"
+	}
+}

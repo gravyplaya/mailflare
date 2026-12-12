@@ -724,6 +724,19 @@
         "ALTER TABLE `oidc_attempts` ADD CONSTRAINT `oidc_attempts_user_id_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE cascade ON UPDATE no action;",
         "ALTER TABLE `user_identities` ADD CONSTRAINT `user_identities_user_id_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE cascade ON UPDATE no action;"
       ]
+    },
+    {
+      "name": "0090_gatekeeper.sql",
+      "statements": [
+        "CREATE TABLE `gatekeeper_senders` (\n\t`user_id` varchar(191) NOT NULL,\n\t`email` varchar(191) NOT NULL,\n\t`approved_at` bigint NOT NULL,\n\tCONSTRAINT `gatekeeper_senders_user_id_email` PRIMARY KEY(`user_id`, `email`)\n);",
+        "ALTER TABLE `gatekeeper_senders` ADD CONSTRAINT `gatekeeper_senders_user_id_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE cascade ON UPDATE no action;",
+        "CREATE TABLE `gatekeeper_items` (\n\t`id` varchar(191) NOT NULL,\n\t`user_id` varchar(191) NOT NULL,\n\t`mailbox_id` varchar(191),\n\t`message_id` varchar(191) NOT NULL,\n\t`sender_email` varchar(191) NOT NULL,\n\t`sender` longtext NOT NULL,\n\t`subject` longtext NOT NULL,\n\t`received_at` bigint NOT NULL,\n\tCONSTRAINT `gatekeeper_items_id` PRIMARY KEY(`id`)\n);",
+        "ALTER TABLE `gatekeeper_items` ADD CONSTRAINT `gatekeeper_items_user_id_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE cascade ON UPDATE no action;",
+        "CREATE INDEX `gatekeeper_items_user_received_idx` ON `gatekeeper_items` (`user_id`,`received_at`);",
+        "CREATE TABLE `gatekeeper_settings` (\n\t`user_id` varchar(191) NOT NULL,\n\t`first_time` boolean NOT NULL DEFAULT 1,\n\t`unapproved` boolean NOT NULL DEFAULT 1,\n\tCONSTRAINT `gatekeeper_settings_user_id` PRIMARY KEY(`user_id`)\n);",
+        "ALTER TABLE `gatekeeper_settings` ADD CONSTRAINT `gatekeeper_settings_user_id_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE cascade ON UPDATE no action;",
+        "INSERT IGNORE INTO `gatekeeper_senders` (`user_id`, `email`, `approved_at`)\nSELECT DISTINCT `user_id`, `email`, 0 FROM `contacts` WHERE `approved` IS TRUE OR `priority` IS TRUE;"
+      ]
     }
   ]
 }

@@ -29,7 +29,7 @@ import { resolveThreadId } from "@/lib/email/threading";
 import { applyFolderLabel } from "@/lib/labels/service";
 import { normalizeMessageId } from "@/lib/email/thread-lookup";
 import type { SessionUser } from "@/lib/auth/types";
-import { analyzeSpam } from "@/lib/spam/engine";
+import { analyzeSpam, isFirstTimeSender } from "@/lib/spam/engine";
 import { ExternalSpamIntelligenceProvider } from "@/lib/spam/providers/external";
 import { getSpamIntelligenceConfig } from "@/lib/spam/settings";
 import type { ProviderVerdicts } from "@/lib/spam/types";
@@ -287,7 +287,14 @@ export async function processInboundMessage(
 		throw error;
 	}
 
-	await emitAfterReceive(env, { messageId, mailboxId: decision.mailbox.mailboxId });
+	// Plugins may want to know whether the sender is new to the mailbox; failing to tell them never affects delivery.
+	let firstTimeSender: boolean | null = null;
+	try {
+		firstTimeSender = await isFirstTimeSender(db, { userId: decision.mailbox.userId, mailboxId: decision.mailbox.mailboxId, sender: getEmailAddress(parsed.fromAddr ?? "") });
+	} catch (error) {
+		console.error("Could not tell whether the sender is new to the mailbox", error);
+	}
+	await emitAfterReceive(env, { messageId, mailboxId: decision.mailbox.mailboxId, userId: decision.mailbox.userId, firstTimeSender });
 
 	// A returned message is still delivered to the mailbox; recording its failed recipients is best effort.
 	try {

@@ -19,6 +19,7 @@ COPY scripts/fetch-plugins.mjs scripts/fetch-plugins-utils.mjs scripts/resolve-p
 COPY src/lib/plugins/migration-sql.mjs ./src/lib/plugins/migration-sql.mjs
 # This fork's own plugins are kept in the repository (scripts/fork-plugins.mjs): copied before the download, which
 # then leaves them alone.
+COPY packages/plugin-app-gatekeeper ./packages/plugin-app-gatekeeper
 COPY packages/plugin-app-calendar-sync ./packages/plugin-app-calendar-sync
 # A mirror for plugin repositories (default: github.com), for builds that cannot reach GitHub.
 ARG MAILFLARE_PLUGIN_REPOSITORY_BASE

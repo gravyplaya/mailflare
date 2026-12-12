@@ -1230,6 +1230,16 @@
         "CREATE UNIQUE INDEX `user_identities_subject_idx` ON `user_identities` (`issuer`,`subject`);",
         "CREATE UNIQUE INDEX `user_identities_user_issuer_idx` ON `user_identities` (`user_id`,`issuer`);"
       ]
+    },
+    {
+      "name": "0900_gatekeeper.sql",
+      "statements": [
+        "CREATE TABLE `gatekeeper_senders` (\n\t`user_id` text NOT NULL REFERENCES `users`(`id`) ON DELETE cascade,\n\t`email` text NOT NULL,\n\t`approved_at` integer NOT NULL,\n\tPRIMARY KEY (`user_id`, `email`)\n);",
+        "CREATE TABLE `gatekeeper_items` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`user_id` text NOT NULL REFERENCES `users`(`id`) ON DELETE cascade,\n\t`mailbox_id` text,\n\t`message_id` text NOT NULL,\n\t`sender_email` text NOT NULL,\n\t`sender` text NOT NULL,\n\t`subject` text NOT NULL,\n\t`received_at` integer NOT NULL\n);",
+        "CREATE INDEX `gatekeeper_items_user_received_idx` ON `gatekeeper_items` (`user_id`, `received_at`);",
+        "CREATE TABLE `gatekeeper_settings` (\n\t`user_id` text PRIMARY KEY NOT NULL REFERENCES `users`(`id`) ON DELETE cascade,\n\t`first_time` integer NOT NULL DEFAULT 1,\n\t`unapproved` integer NOT NULL DEFAULT 1\n);",
+        "INSERT INTO `gatekeeper_senders` (`user_id`, `email`, `approved_at`)\nSELECT DISTINCT `user_id`, `email`, 0 FROM `contacts` WHERE `approved` IS TRUE OR `priority` IS TRUE\nON CONFLICT (`user_id`, `email`) DO NOTHING;"
+      ]
     }
   ]
 }
