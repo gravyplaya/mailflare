@@ -47,3 +47,9 @@ CF_TOKEN=your_api_token_with_zone_email_permissions
 # COWORKINC_OIDC_LABEL=SSO
 # COWORKINC_OIDC_REQUIRED_CLAIMS=
 # COWORKINC_PASSWORD_LOGIN=
+
+# Optional: Composio project API key for the Google Calendar sync plugin.
+# Create a connected account for Google Calendar at app.composio.dev, then link it
+# under Google Calendar sync (switch the plugin on under Admin > Plugins first).
+# COMPOSIO_API_KEY=your_composio_project_api_key
+# COMPOSIO_BASE_URL=https://backend.composio.dev

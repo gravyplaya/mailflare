@@ -58,6 +58,9 @@
       "GITHUB_UPDATE_REPO": {
         "description": "Your github repository that connect to cloudflare worker"
       },
+      "COMPOSIO_API_KEY": {
+        "description": "Optional Composio project API key used by the Google Calendar sync plugin to reach linked Google accounts. Switch the plugin on under Admin > Plugins, then link a Google account on its page. Paste only the key secret value."
+      },
       "CF_EMAIL": {
         "description": "Legacy Global API Key auth only. Use this with `CF_API_KEY` instead of `CF_TOKEN`."
       },

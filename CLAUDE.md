@@ -44,6 +44,8 @@ npm run cf-typegen             # regenerate cloudflare-env.d.ts from wrangler.js
 
 ## Architecture
 
+> **This is a fork.** [docs/this-fork.md](docs/this-fork.md) lists what it adds beyond upstream Mailflare (two app plugins under `packages/plugin-app-calendar-sync` and `packages/plugin-app-gatekeeper`, a streamed restore of stored backups, an AI spam signal and small fixes) and the migration files the fork owns. Keep each addition apart from upstream code where the plugin model allows, so the next upstream release is easy to take.
+
 Next.js App Router APIs running on Cloudflare Workers via vinext. Drizzle ORM over D1 by default (or PostgreSQL, MySQL, libSQL via `DATABASE_URL`), R2 for raw MIME, attachments, and record backups, Queues for async mail processing, a Durable Object for realtime, and a cron trigger for scheduled backups. The same app also runs self-hosted (Node/Docker) and on Vercel.
 
 ### worker.ts is the entrypoint

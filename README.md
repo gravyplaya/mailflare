@@ -11,6 +11,12 @@ Mailflare is a self-hosted alternative to Google Workspace, deploy to Cloudflare
 
 **Don't want to manage a deployment?** Try [Cowork.inc](https://cowork.inc?ref=github), official managed Mailflare platform with high-deliverability email.
 
+## This fork
+
+This repository is a fork of Mailflare with a few additions of its own: Google Calendar sync, a Gatekeeper list, a streaming restore of stored backups, an AI spam signal, pasted images in the composer and a two-step sign-in fix. [docs/this-fork.md](docs/this-fork.md) lists what is added, where it lives, and how this fork takes upstream releases.
+
+## Screenshots
+
 <table>
   <tr>
     <td align="center"><img src="screenshots/1.png" alt="Inbox" width="320"><br>Inbox</td>
