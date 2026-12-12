@@ -3437,6 +3437,8 @@
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is chosen. The next build fetches it and runs its migrations after the deploy.",
 	"editor.insertImage": "Вставить изображение",
+	"settings.spam.aiTitle": "ИИ-фильтр спама",
+	"settings.spam.aiDescription": "Классифицирует входящие сообщения с помощью ИИ. Известные отправители не попадают в спам по решению одного лишь ИИ.",
 	"general.sendAs": "Send as",
 	"general.sendAsHint": "Let people send mail from addresses that are not mailboxes here, such as an address on another domain. SMTP is always available; code and DNS depend on your sending provider.",
 	"general.sendAsEnabled": "Allow people to add addresses to send from",

@@ -3372,6 +3372,8 @@
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is chosen. The next build fetches it and runs its migrations after the deploy.",
 	"editor.insertImage": "画像を挿入",
+	"settings.spam.aiTitle": "AI スパムフィルター",
+	"settings.spam.aiDescription": "受信メッセージを AI モデルで分類します。知っている送信者が AI だけでスパムに振り分けられることはありません。",
 	"general.sendAs": "Send as",
 	"general.sendAsHint": "Let people send mail from addresses that are not mailboxes here, such as an address on another domain. SMTP is always available; code and DNS depend on your sending provider.",
 	"general.sendAsEnabled": "Allow people to add addresses to send from",

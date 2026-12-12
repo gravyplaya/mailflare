@@ -8,7 +8,8 @@ import { useLanguage } from "@/components/language-provider";
 import { Switch } from "@/components/ui/switch";
 
 type Strictness = "relaxed" | "normal" | "strict";
-type SpamSettings = { enabled?: boolean; strictness?: Strictness; error?: string };
+type SpamSettings = { enabled?: boolean; aiEnabled?: boolean; strictness?: Strictness; error?: string };
+type SpamSettingsPatch = Partial<Pick<SpamSettings, "enabled" | "aiEnabled" | "strictness">>;
 
 const STRICTNESS_OPTIONS = [
 	{ value: "relaxed", title: "settings.spam.strictness.relaxed" },
@@ -19,71 +20,73 @@ const STRICTNESS_OPTIONS = [
 export function SpamFilterSettings() {
 	const { t } = useLanguage();
 	const [enabled, setEnabled] = useState(true);
+	const [aiEnabled, setAiEnabled] = useState(true);
 	const [strictness, setStrictness] = useState<Strictness>("strict");
 	const [loading, setLoading] = useState(true);
 	const [loaded, setLoaded] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+
+	const apply = (data: SpamSettings) => {
+		setEnabled(data.enabled !== false);
+		setAiEnabled(data.aiEnabled !== false);
+		setStrictness(data.strictness ?? "strict");
+	};
 
 	useEffect(() => {
 		void authFetch("/api/settings/spam")
 			.then(async (response) => {
 				const data = await response.json() as SpamSettings;
 				if (!response.ok) throw new Error(data.error ?? t("settings.spam.loadFailed"));
-				setEnabled(data.enabled !== false);
-				setStrictness(data.strictness ?? "strict");
+				apply(data);
 			})
 			.catch((nextError) => setError(nextError instanceof Error ? nextError.message : t("settings.spam.loadFailed")))
 			.finally(() => { setLoading(false); setLoaded(true); });
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- reads the catalog once, like the request it guards
 	}, []);
 
-	async function updateEnabled(nextEnabled: boolean) {
-		const previous = enabled;
-		setEnabled(nextEnabled);
+	/** Sends only what changed and shows what the server stored; `undo` puts the control back on a failure. */
+	async function save(patch: SpamSettingsPatch, undo: () => void) {
 		setLoading(true);
 		setError(null);
 		try {
 			const response = await authFetch("/api/settings/spam", {
 				method: "PATCH",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ enabled: nextEnabled }),
+				body: JSON.stringify(patch),
 			});
-			const data = await response.json() as { enabled?: boolean; error?: string };
+			const data = await response.json() as SpamSettings;
 			if (!response.ok) throw new Error(data.error ?? t("settings.spam.updateFailed"));
-			setEnabled(data.enabled !== false);
+			apply(data);
 		} catch (nextError) {
-			setEnabled(previous);
+			undo();
 			setError(nextError instanceof Error ? nextError.message : t("settings.spam.updateFailed"));
 		} finally {
 			setLoading(false);
 		}
 	}
 
-	async function updateStrictness(next: Strictness) {
+	function updateEnabled(nextEnabled: boolean) {
+		const previous = enabled;
+		setEnabled(nextEnabled);
+		return save({ enabled: nextEnabled }, () => setEnabled(previous));
+	}
+
+	function updateAiEnabled(nextAiEnabled: boolean) {
+		const previous = aiEnabled;
+		setAiEnabled(nextAiEnabled);
+		return save({ aiEnabled: nextAiEnabled }, () => setAiEnabled(previous));
+	}
+
+	function updateStrictness(next: Strictness) {
 		const previous = strictness;
 		setStrictness(next);
-		setLoading(true);
-		setError(null);
-		try {
-			const response = await authFetch("/api/settings/spam", {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ strictness: next }),
-			});
-			const data = await response.json() as SpamSettings;
-			if (!response.ok) throw new Error(data.error ?? t("settings.spam.updateFailed"));
-			setStrictness(data.strictness ?? next);
-		} catch (nextError) {
-			setStrictness(previous);
-			setError(nextError instanceof Error ? nextError.message : t("settings.spam.updateFailed"));
-		} finally {
-			setLoading(false);
-		}
+		return save({ strictness: next }, () => setStrictness(previous));
 	}
 
 	return (
 		<div>
 			<SettingRow label={t("settings.spam.title")} description={t("settings.spam.description")}>
-				{!loaded ? <div className="flex md:justify-end"><Skeleton className="h-6 w-11 rounded-full" /></div> : <Switch checked={enabled} disabled={loading} onCheckedChange={(value) => void updateEnabled(value)} aria-label={t("settings.spam.enable")} />}
+				{!loaded ? <div className="flex md:justify-end"><Skeleton className="h-6 w-11 rounded-full" /></div> : <Switch checked={enabled} disabled={loading} onCheckedChange={(value) => void updateEnabled(value)} aria-label={t("settings.spam.title")} />}
 			</SettingRow>
 			<SettingRow label={t("settings.spam.strictness")} description={t("settings.spam.strictnessDescription")}>
 				{!loaded ? <div className="flex md:justify-end"><Skeleton className="h-6 w-28" /></div> : (
@@ -91,6 +94,9 @@ export function SpamFilterSettings() {
 						{STRICTNESS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{t(option.title)}</option>)}
 					</Select>
 				)}
+			</SettingRow>
+			<SettingRow label={t("settings.spam.aiTitle")} description={t("settings.spam.aiDescription")}>
+				{!loaded ? <div className="flex md:justify-end"><Skeleton className="h-6 w-11 rounded-full" /></div> : <Switch checked={aiEnabled} disabled={loading || !enabled} onCheckedChange={(value) => void updateAiEnabled(value)} aria-label={t("settings.spam.aiTitle")} />}
 			</SettingRow>
 			{error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
 		</div>

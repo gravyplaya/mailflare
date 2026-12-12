@@ -3538,6 +3538,8 @@
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is being saved. GitHub changes the plugin list, then the new build is deployed and runs its migrations.",
 	"editor.insertImage": "Insert image",
+	"settings.spam.aiTitle": "AI Spam Filter",
+	"settings.spam.aiDescription": "Classify incoming messages with an AI model. Senders you know are never auto-filed to spam by the AI alone.",
 	"plugins.update": "Update",
 	"plugins.bulk.selected": "{count} selected",
 	"plugins.bulk.actions": "Actions",

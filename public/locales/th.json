@@ -3386,6 +3386,8 @@
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is chosen. The next build fetches it and runs its migrations after the deploy.",
 	"editor.insertImage": "แทรกภาพ",
+	"settings.spam.aiTitle": "ตัวกรองสแปม AI",
+	"settings.spam.aiDescription": "จัดหมวดหมู่ข้อความที่เข้ามาด้วยโมเดล AI ผู้ส่งที่คุณรู้จักจะไม่ถูกจัดเป็นสแปมโดย AI เพียงอย่างเดียว",
 	"general.sendAs": "Send as",
 	"general.sendAsHint": "Let people send mail from addresses that are not mailboxes here, such as an address on another domain. SMTP is always available; code and DNS depend on your sending provider.",
 	"general.sendAsEnabled": "Allow people to add addresses to send from",
