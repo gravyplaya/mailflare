@@ -4,7 +4,7 @@ import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
 import { getDb } from "@mailflare/plugin-sdk/host/db";
 import { agentDraftMetadata, messages } from "@mailflare/plugin-sdk/host/db/schema";
 import { requireUser } from "@mailflare/plugin-sdk/host/lib/auth/cookies";
-import { deleteMessageAttachment } from "@mailflare/plugin-sdk/host/lib/email/attachments";
+import { deleteMessageAttachment, getAttachmentForUser } from "@mailflare/plugin-sdk/host/lib/email/attachments";
 import { userOwnsDraft } from "../../../utils";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
 
@@ -32,4 +32,24 @@ async function deleteHandler(request: Request, { params }: DraftAttachmentRouteP
 	return NextResponse.json({ ok: true });
 }
 
+/** Serves one draft attachment, such as an image the body embeds. */
+async function getHandler(request: Request, { params }: DraftAttachmentRouteParams) {
+	const { id, attachmentId } = await params;
+	const env = getEnv();
+	const user = await requireUser(env, request);
+	const result = await getAttachmentForUser(env, user, id, attachmentId);
+	if (!result) return new Response("Not found", { status: 404 });
+
+	const { attachment, object } = result;
+	const headers = new Headers();
+	object.writeHttpMetadata(headers);
+	headers.set("Content-Type", attachment.contentType);
+	headers.set("Content-Length", String(attachment.size));
+	headers.set("Content-Disposition", 'inline; filename="' + attachment.filename.replace(/["\\\r\n]/g, "_") + '"');
+	headers.set("X-Content-Type-Options", "nosniff");
+	headers.set("Cache-Control", "private, max-age=3600");
+	return new Response(object.body, { headers });
+}
+
+export const GET = appGate("app-email", getHandler);
 export const DELETE = appGate("app-email", deleteHandler);

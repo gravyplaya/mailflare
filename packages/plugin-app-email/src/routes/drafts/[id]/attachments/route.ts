@@ -30,12 +30,16 @@ async function postHandler(request: Request, { params }: DraftAttachmentUploadPa
 		form = await readFormDataBody(await resolveUploadedRequest(env, request, user.id, limit), limit);
 	}
 	catch (error) { return Response.json({ error: "Invalid attachment request" }, { status: error instanceof RequestBodyTooLargeError ? 413 : 400 }); }
+	// Images embedded in the body arrive as inline attachments; the server assigns the cid the body will reference.
 	const files = form.getAll("attachments").filter((value): value is File => value instanceof File && value.size > 0);
-	if (!files.length) return Response.json({ error: "No attachments provided" }, { status: 400 });
+	const inlineFiles = form.getAll("inlineAttachments").filter((value): value is File => value instanceof File && value.size > 0);
+	if (!files.length && !inlineFiles.length) return Response.json({ error: "No attachments provided" }, { status: 400 });
+	const incoming = [...files, ...inlineFiles];
 	const existing = await listMessageAttachments(env, id);
-	if (existing.length + files.length > MAX_ATTACHMENT_COUNT || outgoingSizeError([...existing, ...files].map((file) => file.size), maxMb)) return Response.json({ error: "Draft attachments exceed the allowed count or outgoing size limit" }, { status: 400 });
+	if (existing.length + incoming.length > MAX_ATTACHMENT_COUNT || outgoingSizeError([...existing, ...incoming].map((file) => file.size), maxMb)) return Response.json({ error: "Draft attachments exceed the allowed count or outgoing size limit" }, { status: 400 });
 	try {
-		const attachments = await storeMessageAttachments(env, id, await Promise.all(files.map(async (file) => ({ filename: file.name, type: file.type || "application/octet-stream", content: await file.arrayBuffer(), disposition: "attachment" as const }))), { validate: false });
+		const describe = (disposition: "attachment" | "inline") => async (file: File) => ({ filename: file.name, type: file.type || "application/octet-stream", content: await file.arrayBuffer(), disposition, ...(disposition === "inline" ? { contentId: crypto.randomUUID() } : {}) });
+		const attachments = await storeMessageAttachments(env, id, [...await Promise.all(files.map(describe("attachment"))), ...await Promise.all(inlineFiles.map(describe("inline")))], { validate: false });
 		await db.update(agentDraftMetadata).set({ revision: sql`${agentDraftMetadata.revision} + 1`, humanEditedAt: new Date() }).where(eq(agentDraftMetadata.draftId, id));
 		return Response.json({ attachments });
 	} catch (error) {

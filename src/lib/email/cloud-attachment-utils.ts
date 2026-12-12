@@ -39,11 +39,20 @@ export async function prepareOutboundAttachments(
 	let estimatedSize = baseSize;
 	for (const [index, attachment] of attachments.entries()) {
 		const size = sizes[index];
+		const encodedSize = Math.ceil(size / 3) * 4 + 2048;
+		// An inline image renders inside the body, so a download card would replace the picture with text.
+		// It stays with the message and is never turned into a link; one that cannot fit fails the send instead.
+		if (attachment.disposition === "inline") {
+			if (!attachment.content) throw new Error(`${attachment.filename} could not be loaded to embed in the message`);
+			direct.push(attachment);
+			estimatedSize += encodedSize;
+			continue;
+		}
 		// A file whose content could not be preloaded becomes a link instead, so delivery never fails
 		// after a queued send has been claimed.
 		if (!plan[index] && attachment.content) {
 			direct.push(attachment);
-			estimatedSize += Math.ceil(size / 3) * 4 + 2048;
+			estimatedSize += encodedSize;
 			continue;
 		}
 		if (!attachment.storageId) throw new Error("Large attachment was not stored in object storage");

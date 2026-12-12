@@ -20,6 +20,12 @@ export type RichTextEditorProps = {
 	footerContent?: React.ReactNode;
 	/** Shown at the end of the message, after the editable area and the quoted text, inside the scrolling body. */
 	bodyEndContent?: React.ReactNode;
+	/**
+	 * Embed an image picked by paste, drop, or the toolbar. Returns one entry
+	 * per file with the src to display in the body, or null when that file was
+	 * rejected.
+	 */
+	onEmbedImages?: (files: File[]) => Promise<Array<{ src: string; alt?: string } | null>>;
 };
 
 export type ToolbarCommand = {

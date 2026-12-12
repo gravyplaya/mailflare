@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ClipboardEvent, KeyboardEvent } from "react";
+import type { ClipboardEvent, DragEvent, KeyboardEvent } from "react";
 import {
 	Bold,
+	ImagePlus,
 	Italic,
 	Link2,
 	List,
@@ -17,7 +18,9 @@ import { useLanguage } from "@/components/language-provider";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { EmailHtmlRenderer } from "@/components/messages/email-html-renderer";
+import { IconButton } from "@/design-system";
 import { sanitizeEmailHtml, sanitizeEditorHtml } from "@/lib/email/html";
+import { escapeHtml, hasMeaningfulHtml } from "./rich-text-utils";
 import type { RichTextEditorProps, ToolbarCommand } from "./rich-text-editor-types";
 
 const COMMANDS: ToolbarCommand[] = [
@@ -32,8 +35,10 @@ const COMMANDS: ToolbarCommand[] = [
 
 /**
  * A small HTML editor built on contentEditable. It stays deliberately light:
- * inline styles, lists, quotes and links, with pasted content flattened to
- * text so a message never carries another site's markup.
+ * inline styles, lists, quotes and links. Pasted content is reduced to the
+ * markup the outgoing sanitizer keeps (or flattened to text when nothing
+ * meaningful survives), and pasted, dropped or picked images are embedded
+ * through the compose attachment pipeline.
  */
 export function RichTextEditor({
 	id,
@@ -50,9 +55,11 @@ export function RichTextEditor({
 	toolbarEnd,
 	footerContent,
 	bodyEndContent,
+	onEmbedImages,
 }: RichTextEditorProps) {
 	const { t } = useLanguage();
 	const editorRef = useRef<HTMLDivElement | null>(null);
+	const imageInput = useRef<HTMLInputElement | null>(null);
 	const [active, setActive] = useState<Record<string, boolean>>({});
 	const [linkOpen, setLinkOpen] = useState(false);
 	const [linkUrl, setLinkUrl] = useState("");
@@ -135,10 +142,74 @@ export function RichTextEditor({
 		emit();
 	}
 
+	function embedFiles(files: File[], range?: Range | null) {
+		if (!onEmbedImages || !files.length) return;
+		const selection = window.getSelection();
+		const restore = range ?? (selection && selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null);
+		void (async () => {
+			const images = await onEmbedImages(files);
+			const element = editorRef.current;
+			if (!element) return;
+			element.focus();
+			const current = window.getSelection();
+			if (restore && current && element.contains(restore.commonAncestorContainer)) {
+				current.removeAllRanges();
+				current.addRange(restore);
+			}
+			for (const image of images) {
+				if (!image) continue;
+				const alt = image.alt ? escapeHtml(image.alt) : "";
+				const src = image.src.replace(/"/g, "&quot;");
+				document.execCommand("insertHTML", false, `<img src="${src}" alt="${alt}">`);
+			}
+			emit();
+		})();
+	}
+
 	function onPaste(event: ClipboardEvent<HTMLDivElement>) {
+		const imageFiles = Array.from(event.clipboardData?.items ?? [])
+			.filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+			.map((item) => item.getAsFile())
+			.filter((file): file is File => file !== null);
+		if (imageFiles.length > 0 && onEmbedImages) {
+			event.preventDefault();
+			embedFiles(imageFiles);
+			return;
+		}
 		event.preventDefault();
+		const pastedHtml = event.clipboardData.getData("text/html");
+		if (pastedHtml) {
+			const sanitized = sanitizeEmailHtml(pastedHtml, { forOutgoing: true });
+			if (sanitized && hasMeaningfulHtml(sanitized)) {
+				document.execCommand("insertHTML", false, sanitized);
+				emit();
+				return;
+			}
+		}
 		const text = event.clipboardData.getData("text/plain");
 		document.execCommand("insertText", false, text);
+	}
+
+	function caretRangeAt(x: number, y: number): Range | null {
+		const doc = document as Document & {
+			caretRangeFromPoint?: (x: number, y: number) => Range | null;
+			caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+		};
+		if (doc.caretRangeFromPoint) return doc.caretRangeFromPoint(x, y);
+		const position = doc.caretPositionFromPoint?.(x, y);
+		if (!position) return null;
+		const range = document.createRange();
+		range.setStart(position.offsetNode, position.offset);
+		return range;
+	}
+
+	function onDrop(event: DragEvent<HTMLDivElement>) {
+		const files = Array.from(event.dataTransfer?.files ?? []);
+		if (!files.length || !files.every((file) => file.type.startsWith("image/")) || !onEmbedImages) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const range = caretRangeAt(event.clientX, event.clientY);
+		embedFiles(files, range && editorRef.current?.contains(range.commonAncestorContainer) ? range : null);
 	}
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -192,11 +263,37 @@ export function RichTextEditor({
 				<RemoveFormatting className="h-4 w-4" />
 			</button>
 		</Tooltip>
+		{onEmbedImages && (
+			<Tooltip label={t("editor.insertImage")}>
+				<IconButton
+					aria-label={t("editor.insertImage")}
+					disabled={disabled}
+					onMouseDown={(event) => event.preventDefault()}
+					onClick={() => imageInput.current?.click()}
+				>
+					<ImagePlus className="h-4 w-4" />
+				</IconButton>
+			</Tooltip>
+		)}
+		{onEmbedImages && (
+			<input
+				ref={imageInput}
+				type="file"
+				accept="image/*"
+				multiple
+				className="hidden"
+				onChange={(event) => {
+					const files = Array.from(event.target.files ?? []);
+					if (files.length) embedFiles(files);
+					event.target.value = "";
+				}}
+			/>
+		)}
 		</>
 	);
 
 	return (
-		<div className={cn("flex min-h-0 flex-1 flex-col", className)}>
+		<div className={cn("flex min-h-0 flex-1 flex-col", className)} data-compose-editor="true">
 			<div className={cn("sticky top-0 z-10 flex shrink-0 items-center gap-0.5 overflow-x-auto bg-white px-2 py-1 md:hidden", !toolbarVisible && "hidden")}>{formatButtons}</div>
 			<div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
 				<div
@@ -211,6 +308,7 @@ export function RichTextEditor({
 					onInput={emit}
 					onBlur={emit}
 					onPaste={onPaste}
+					onDrop={onDrop}
 					onKeyDown={onKeyDown}
 					className={cn(
 						"email-body max-w-none px-4 py-3 text-sm text-neutral-900 outline-none",
