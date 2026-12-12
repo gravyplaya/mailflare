@@ -3399,6 +3399,7 @@
 	"system.app.notFound": "This app is not in this build.",
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is chosen. The next build fetches it and runs its migrations after the deploy.",
+	"editor.insertImage": "படத்தைச் செருகு",
 	"general.sendAs": "Send as",
 	"general.sendAsHint": "Let people send mail from addresses that are not mailboxes here, such as an address on another domain. SMTP is always available; code and DNS depend on your sending provider.",
 	"general.sendAsEnabled": "Allow people to add addresses to send from",

@@ -32,6 +32,8 @@ export function buildSendFormData(input: {
 	pluginOptions?: Record<string, Record<string, unknown>>;
 	/** Remind the sender after this many days without a reply. */
 	followUpDays?: number | null;
+	/** Embedded body images that were never uploaded to a draft; sent as inline attachments with their cid. */
+	inlineImages?: Array<{ file: File; contentId: string }>;
 }): FormData {
 	const form = new FormData();
 	form.set("from", input.from);
@@ -52,6 +54,10 @@ export function buildSendFormData(input: {
 	if (input.followUpDays) form.set("followUpDays", String(input.followUpDays));
 	for (const attachment of input.attachments) {
 		form.append("attachments", attachment.file);
+	}
+	for (const image of input.inlineImages ?? []) {
+		form.append("inlineAttachments", image.file);
+		form.append("inlineContentIds", image.contentId);
 	}
 	return form;
 }

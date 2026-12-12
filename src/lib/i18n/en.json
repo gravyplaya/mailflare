@@ -3537,6 +3537,7 @@
 	"system.app.notFound": "This app is not in this build.",
 	"system.app.off": "{name} is off. You can set it up now and switch it on when you are ready.",
 	"system.pinned": "Version {version} is being saved. GitHub changes the plugin list, then the new build is deployed and runs its migrations.",
+	"editor.insertImage": "Insert image",
 	"plugins.update": "Update",
 	"plugins.bulk.selected": "{count} selected",
 	"plugins.bulk.actions": "Actions",
