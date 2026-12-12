@@ -10,6 +10,10 @@ A self-hosted alternative to Google Workspace: **custom domain email**, **calend
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/hieunc229/mailflare) 
 <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fhieunc229%2Fmailflare&amp;env=CRON_SECRET&amp;envDescription=See%20docs%2Fdeploy-vercel.md&amp;envLink=https%3A%2F%2Fgithub.com%2Fhieunc229%2Fmailflare%2Fblob%2Fmain%2Fdocs%2Fdeploy-vercel.md" rel="nofollow"><img src="https://camo.githubusercontent.com/ff0e5692ba93a62d065d9523e5a7e15ed5e2e15a2866758b3276a4f7b77eaac6/68747470733a2f2f76657263656c2e636f6d2f627574746f6e" alt="Deploy with Vercel" data-canonical-src="https://vercel.com/button" style="max-width: 100%;height: 39px;"></a>
 
+## This fork
+
+This repository is a fork of Mailflare with a few additions of its own: Google Calendar sync, a Gatekeeper list, a streaming restore of stored backups, an AI spam signal, pasted images in the composer and a two-step sign-in fix. [docs/this-fork.md](docs/this-fork.md) lists what is added, where it lives, and how this fork takes upstream releases.
+
 ## Screenshots
 
 <table>
