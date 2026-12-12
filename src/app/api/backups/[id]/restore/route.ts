@@ -1,34 +1,40 @@
-import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { getDb } from "@/db";
-import { backups } from "@/db/schema";
 import { assertPrimaryAdmin } from "@/lib/auth/admin";
 import { requireUser } from "@/lib/auth/cookies";
-import { restoreDatabaseBackupStream } from "@/lib/backups/export";
 import { getEnv } from "@/lib/cloudflare";
+import { hasValidSessionMutationOrigin } from "@/lib/auth/origin";
 
-export async function POST(
-	request: Request,
-	{ params }: { params: Promise<{ id: string }> },
-) {
+/** Primary-admin gate for restoring a stored backup; a change must also come from this site. */
+async function authorize(request: Request, change: boolean) {
 	const env = getEnv();
 	try {
 		const user = await requireUser(env, request);
 		assertPrimaryAdmin(user);
-		const { id } = await params;
-		const [backup] = await getDb(env).select().from(backups).where(eq(backups.id, id)).limit(1);
-		if (!backup?.r2Key || backup.status !== "completed") return NextResponse.json({ error: "Backup file not found" }, { status: 404 });
-		// The document streams straight from storage: the validate pass and the
-		// insert pass each open it fresh, so no request ever holds the whole
-		// backup and no re-upload is needed.
-		await restoreDatabaseBackupStream(env.DB, async () => {
-			const object = await env.BUCKET.get(backup.r2Key as string);
-			if (!object) throw new Error("Backup file not found");
-			return object.body;
-		});
-		return NextResponse.json({ ok: true });
+		if (change && !hasValidSessionMutationOrigin(request)) return { env, error: NextResponse.json({ error: "Invalid origin" }, { status: 403 }) };
+		return { env, user, error: null };
+	} catch {
+		return { env, user: null, error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+	}
+}
+
+import { restoreRefusal, restoreStoredWithChoices } from "@/lib/backups/restore-service";
+import type { RestoreChoices } from "@/lib/backups/preview";
+import { createAuditLog } from "@/lib/mailboxes/audit";
+
+/** Restores a backup the installation keeps in storage, after its preview; the backup is read there as a stream. */
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+	const access = await authorize(request, true);
+	if (access.error || !access.user) return access.error;
+	try {
+		const body = (await request.json().catch(() => ({}))) as { choices?: RestoreChoices };
+		const { safetyBackupKey, migrations, missingFiles } = await restoreStoredWithChoices(access.env, (await params).id, body.choices ?? {});
+		console.info("Backup restored from storage", { safetyBackupKey, actor: access.user.id });
+		await createAuditLog(access.env, { action: "backup.restored", metadata: { safetyBackupKey, actorUserId: access.user.id } }).catch((error) => console.error("Restore audit entry failed", error));
+		return NextResponse.json({ ok: true, safetyBackupKey, migrations, missingFiles });
 	} catch (error) {
-		const message = error instanceof Error ? error.message : "Failed to restore backup";
-		return NextResponse.json({ error: message }, { status: 400 });
+		if (error instanceof Error && error.message === "Backup not found") return NextResponse.json({ error: "Backup not found" }, { status: 404 });
+		const refusal = restoreRefusal(error);
+		if (refusal) return NextResponse.json(refusal.body, { status: refusal.status });
+		return NextResponse.json({ error: error instanceof Error ? error.message : "Failed to restore backup" }, { status: 400 });
 	}
 }

@@ -4,33 +4,53 @@ import { contacts, domains, spamReputation } from "@/db/schema";
 import { charIndex } from "@/db/sql";
 import { getEmailAddress } from "@/lib/email/address";
 import { analyzeAuthentication } from "./analyzers/authentication";
-import { aiClassificationSignal, classifyWithAi } from "./analyzers/ai";
 import { analyzeImpersonation } from "./analyzers/impersonation";
 import { extractSenderIp } from "./domain-utils";
+import { aiClassificationSignal, classifyWithAi } from "./analyzers/ai";
 import { getReputationKeys } from "./analyzers/reputation";
+import { findHeader } from "./analyzers/utils";
+import { analyzeSolicitation } from "./analyzers/solicitation";
 import { analyzeStructure } from "./analyzers/structure";
 import { analyzeUrls } from "./analyzers/urls";
 import { classifyTokens } from "./classifier";
 import { buildFingerprint, getDomain, prepareSpamContent, tokenizeMessage } from "./tokenizer";
 import type { SpamAnalysisInput, SpamAnalysisResult, SpamSignal } from "./types";
-import { SPAM_THRESHOLDS, SPAM_WEIGHTS } from "./weights";
+import { SPAM_STRICTNESS_THRESHOLDS, SPAM_THRESHOLDS, SPAM_WEIGHTS } from "./weights";
 import { LocalSpamIntelligenceProvider } from "./providers/local";
 
 const MAX_KNOWN_DOMAINS = 2000;
+/** Earlier messages from the exact address after which a sender counts as recurring rather than a first contact. */
+const RECURRING_SENDER_MESSAGES = 2;
 
 /** Domains a lookalike sender would imitate: ones the user wrote to or saved, and the instance's own. */
 async function listKnownDomains(db: AppDatabase, userId: string): Promise<string[]> {
 	const contactDomain = sql<string>`lower(substr(${contacts.email}, ${charIndex(contacts.email, "@")} + 1))`;
 	const [contactRows, ownRows] = await Promise.all([
 		db.selectDistinct({ domain: contactDomain }).from(contacts)
-			.where(and(eq(contacts.userId, userId), inArray(contacts.source, ["outbound", "manual"])))
+			.where(and(eq(contacts.userId, userId), inArray(contacts.source, ["outbound", "manual", "import"])))
 			.limit(MAX_KNOWN_DOMAINS),
 		db.select({ domain: domains.hostname }).from(domains),
 	]);
 	return [...contactRows, ...ownRows].map((row) => row.domain).filter(Boolean);
 }
 
+/**
+ * Whether, by the spam filter's rule, an address is new to this account's mailbox: not a contact, and not one the
+ * filter has seen before. Meant for a message that was just stored and already counted, so an address seen only
+ * for that one message still counts as new.
+ */
+export async function isFirstTimeSender(db: AppDatabase, input: { userId: string; mailboxId: string | null; sender: string }): Promise<boolean> {
+	const sender = input.sender.trim().toLowerCase();
+	if (!sender || !input.mailboxId) return false;
+	const [contact] = await db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, input.userId), eq(contacts.email, sender))).limit(1);
+	if (contact) return false;
+	const [record] = await db.select({ messagesSeen: spamReputation.messagesSeen }).from(spamReputation)
+		.where(and(eq(spamReputation.mailboxId, input.mailboxId), eq(spamReputation.type, "email"), eq(spamReputation.key, sender))).limit(1);
+	return (record?.messagesSeen ?? 0) <= 1;
+}
+
 export async function analyzeSpam(db: AppDatabase, input: SpamAnalysisInput): Promise<SpamAnalysisResult> {
+	const spamThreshold = SPAM_STRICTNESS_THRESHOLDS[input.strictness ?? "normal"] ?? SPAM_THRESHOLDS.spam;
 	const prepared = prepareSpamContent(input.message);
 	const fingerprint = buildFingerprint(input.message, prepared);
 	const sender = getEmailAddress(input.message.fromAddr ?? input.envelopeFrom).toLowerCase();
@@ -62,7 +82,7 @@ export async function analyzeSpam(db: AppDatabase, input: SpamAnalysisInput): Pr
 	if (contact?.blocked) {
 		return { score: 100, verdict: "spam", signals: [{ id: "blocked_sender", score: 100, reason: "Sender is blocked" }], fingerprint };
 	}
-	if (!authPolicyReason && contact?.source === "manual") signals.push({ id: "manual_contact", score: SPAM_WEIGHTS.relationships.manuallySavedContact, reason: "Sender is in your manually saved contacts" });
+	if (!authPolicyReason && (contact?.source === "manual" || contact?.source === "import")) signals.push({ id: "manual_contact", score: SPAM_WEIGHTS.relationships.manuallySavedContact, reason: "Sender is in your saved or imported contacts" });
 	if (!authPolicyReason && contact?.source === "outbound") signals.push({ id: "previously_sent", score: SPAM_WEIGHTS.relationships.previouslySentTo, reason: "You have previously sent email to this address" });
 
 	if (input.aiClassifier) {
@@ -97,6 +117,27 @@ export async function analyzeSpam(db: AppDatabase, input: SpamAnalysisInput): Pr
 		if (spamRatio >= 0.8) reputationSignals.push({ id: `poor_${identity.type}_reputation`, score: SPAM_WEIGHTS.reputation.establishedSpam, reason: `${identity.type === "fingerprint" ? "Similar messages have" : "This sender has"} repeatedly been marked as spam` });
 		if (spamRatio <= 0.2) reputationSignals.push({ id: `good_${identity.type}_reputation`, score: SPAM_WEIGHTS.reputation.establishedHam, reason: `${identity.type === "fingerprint" ? "Similar messages have" : "This sender has"} repeatedly been marked as legitimate` });
 	}
+	// A pass proves the mail came from the domain it claims, not that the domain is trustworthy: a throwaway
+	// domain passes DMARC and DKIM for its own mail. Full credit goes to senders the user has a relationship
+	// with or who have written to this mailbox repeatedly without being reported; a first contact gets a
+	// partial credit. Failures above are never softened.
+	const emailRecord = reputationRecords.find(({ identity }) => identity.type === "email")?.record;
+	const established = contact?.source === "manual" || contact?.source === "outbound"
+		|| reputationSignals.some((signal) => signal.id === "good_email_reputation" || signal.id === "good_domain_reputation")
+		|| (!!emailRecord && emailRecord.messagesSeen >= RECURRING_SENDER_MESSAGES && emailRecord.spamCount === 0);
+	if (!established) {
+		for (const signal of signals) {
+			if (signal.id === "dmarc_passed" || signal.id === "dkim_passed" || signal.id === "spf_passed") {
+				signal.score = Math.round(signal.score * SPAM_WEIGHTS.authentication.unknownSenderPassScale);
+			}
+		}
+	}
+	// The exact address only: a shared domain (a freemail provider, a large vendor) has been seen for others, which says nothing about this sender.
+	const seenBefore = reputationRecords.some(({ identity, record }) => identity.type === "email" && (record?.messagesSeen ?? 0) > 0);
+	signals.push(...analyzeSolicitation(input.message, prepared, {
+		firstContact: !contact && !seenBefore,
+		hasUnsubscribe: !!findHeader(input.headers, "list-unsubscribe"),
+	}));
 	const strongestReputation = reputationSignals.sort((a, b) => Math.abs(b.score) - Math.abs(a.score))[0];
 	if (strongestReputation) signals.push(strongestReputation);
 
@@ -109,7 +150,7 @@ export async function analyzeSpam(db: AppDatabase, input: SpamAnalysisInput): Pr
 	});
 
 	const scoreBeforePolicy = signals.reduce((total, signal) => total + signal.score, 0);
-	if (authPolicyReason && scoreBeforePolicy < SPAM_THRESHOLDS.spam) signals.push({ id: "auth_policy", score: SPAM_THRESHOLDS.spam - scoreBeforePolicy, reason: `${authPolicyReason}; filed as spam by authentication policy` });
+	if (authPolicyReason && scoreBeforePolicy < spamThreshold) signals.push({ id: "auth_policy", score: spamThreshold - scoreBeforePolicy, reason: `${authPolicyReason}; filed as spam by authentication policy` });
 
 	const rawScore = signals.reduce((total, signal) => total + signal.score, 0);
 	const score = Math.max(0, Math.min(100, rawScore));
@@ -118,6 +159,6 @@ export async function analyzeSpam(db: AppDatabase, input: SpamAnalysisInput): Pr
 		score: score - rawScore,
 		reason: rawScore > 100 ? "Score is capped at 100" : "Score cannot be lower than 0",
 	});
-	const verdict = score >= SPAM_THRESHOLDS.spam ? "spam" : score >= SPAM_THRESHOLDS.suspicious ? "suspicious" : "inbox";
+	const verdict = score >= spamThreshold ? "spam" : score >= SPAM_THRESHOLDS.suspicious ? "suspicious" : "inbox";
 	return { score, verdict, signals: signals.filter((signal) => Math.abs(signal.score) >= 2 || signal.id === "score_boundary"), contentProbability: bayesian.probability, fingerprint };
 }

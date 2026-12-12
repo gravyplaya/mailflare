@@ -18,9 +18,9 @@ export type SessionUser = {
 	driveEnabled: boolean;
 	keyboardShortcutsEnabled: boolean;
 	spamProtectionEnabled: boolean;
-	aiSpamProtectionEnabled: boolean;
-	gatekeeperEnabled: boolean;
+	spamStrictness: "relaxed" | "normal" | "strict";
 	trashRetentionDays: number | null;
+	aiSpamProtectionEnabled: boolean;
 	showFullRecipientAddresses: boolean;
 	remoteContentMode: "ask" | "new_sender" | "allow";
 	createdByUserId: string | null;

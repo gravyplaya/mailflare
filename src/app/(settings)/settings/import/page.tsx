@@ -1,60 +1,37 @@
 "use client";
 
+import { SettingRow, Switch, InfoHint } from "@/design-system";
+import { SettingsHeading } from "@/components/settings/settings-heading";
 import type { FormEvent } from "react";
-import { useEffect, useMemo, useState } from "react";
-import { Folder, Link2, Server, Upload } from "@/components/icons";
+import { useMemo, useState } from "react";
+import { Upload } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { useSelectedMailbox } from "@/components/mailbox-provider";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { ImportJobs } from "@/components/settings/import-jobs";
 import { importMessageFiles } from "@/components/settings/import-messages-utils";
+import { TakeoutDataImport } from "@/components/settings/takeout-data-import";
 import { TakeoutImport } from "@/components/settings/takeout-import";
 import type {
-  ComposioFormState,
   ImapFormState,
-  ImportFolderSummary,
-  ImportResult,
   ImportSourceItem,
   ImportSourceSection,
   ImportTab,
   ImportProgress,
-  LinkedAccountSummary,
-  GmailLabelOption,
-  ComposioAccountSummary,
 } from "./types";
 import {
-  COMPOSIO_NEW_FOLDER,
-  composioSystemDestinations,
-  createLinkedAccount,
   ensureImportDestination,
-  fetchComposioAccounts,
-  fetchGmailLabels,
   fetchImapFolders,
-  fetchLinkedAccounts,
   filterCustomImapFolders,
-  formatImportResult,
-  getComposioDestinationLabel,
   getFileImportSource,
   getFolderImportSource,
-  getGmailLabelDisplayName,
-  getGmailLabelQuery,
   getSelectedImportSources,
-  importFromComposio,
   importSourceOptions,
-  listMailboxFolders,
-  resolveComposioDestination,
   resolveImapSourceFolder,
   startImapImport,
 } from "./utils";
@@ -68,15 +45,6 @@ const initialImapForm: ImapFormState = {
   folder: "INBOX",
   limit: "100",
   importAll: true,
-};
-
-const initialComposioForm: ComposioFormState = {
-  connectedAccountId: "",
-  query: "",
-  limit: "25",
-  saveLink: true,
-  destination: "system:inbox",
-  newFolderName: "",
 };
 
 const defaultSections = importSourceOptions.map((option) => option.value);
@@ -111,36 +79,6 @@ export default function SettingsImportPage() {
   const [imapError, setImapError] = useState<string | null>(null);
   const [imapLoading, setImapLoading] = useState(false);
   const [imapProgress, setImapProgress] = useState<ImportProgress | null>(null);
-  const [composioForm, setComposioForm] = useState<ComposioFormState>(initialComposioForm);
-  const [composioResult, setComposioResult] = useState<ImportResult | null>(null);
-  const [composioError, setComposioError] = useState<string | null>(null);
-  const [composioLoading, setComposioLoading] = useState(false);
-  const [composioStatus, setComposioStatus] = useState<string | null>(null);
-  const [linkedAccounts, setLinkedAccounts] = useState<LinkedAccountSummary[]>([]);
-  const [composioFolders, setComposioFolders] = useState<ImportFolderSummary[]>([]);
-  const [gmailLabels, setGmailLabels] = useState<GmailLabelOption[]>([]);
-  const [sourceLabelId, setSourceLabelId] = useState("");
-  const [composioAccounts, setComposioAccounts] = useState<ComposioAccountSummary[]>([]);
-
-  function applyGmailLabel(labelId: string) {
-    setSourceLabelId(labelId);
-    if (!labelId) {
-      setComposioForm((current) => ({ ...current, query: "" }));
-      return;
-    }
-    const label = gmailLabels.find((item) => item.id === labelId);
-    if (label) {
-      setComposioForm((current) => ({ ...current, query: getGmailLabelQuery(label) }));
-    }
-  }
-
-  function loadGmailLabels(accountId: string) {
-    const trimmed = accountId.trim();
-    if (!trimmed) return;
-    fetchGmailLabels(trimmed)
-      .then(setGmailLabels)
-      .catch(() => setGmailLabels([]));
-  }
   const selectedSources = useMemo(
     () => getSelectedImportSources(selectedSections),
     [selectedSections],
@@ -244,72 +182,6 @@ export default function SettingsImportPage() {
     }
   }
 
-  useEffect(() => {
-    if (activeTab !== "composio") return;
-    let cancelled = false;
-    fetchLinkedAccounts()
-      .then((data) => {
-        if (!cancelled) setLinkedAccounts(data.accounts);
-      })
-      .catch(() => {});
-    fetchComposioAccounts()
-      .then((accounts) => {
-        if (!cancelled) setComposioAccounts(accounts);
-      })
-      .catch(() => {});
-    if (selectedMailbox?.id) {
-      listMailboxFolders(selectedMailbox.id)
-        .then((folders) => {
-          if (!cancelled) setComposioFolders(folders);
-        })
-        .catch(() => {});
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [activeTab, selectedMailbox?.id]);
-
-  // An account can only be linked to one mailbox; guard against accidentally
-  // moving an existing link by importing from a different selected mailbox.
-  const linkedAccountForForm = useMemo(
-    () => linkedAccounts.find((item) => item.connectedAccountId === composioForm.connectedAccountId.trim()),
-    [linkedAccounts, composioForm.connectedAccountId],
-  );
-  const linkedElsewhere = Boolean(
-    linkedAccountForForm && selectedMailbox?.id && linkedAccountForForm.mailboxId !== selectedMailbox.id,
-  );
-  const shouldSaveLink = composioForm.saveLink && !linkedElsewhere;
-
-  async function onComposioSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedMailbox?.id) return;
-    setComposioLoading(true);
-    setComposioError(null);
-    setComposioResult(null);
-    setComposioStatus(shouldSaveLink ? "Linking to mailbox" : "Fetching messages from Gmail");
-    try {
-      const destination = await resolveComposioDestination(selectedMailbox.id, composioForm);
-      if (shouldSaveLink) {
-        await createLinkedAccount(selectedMailbox.id, composioForm, destination);
-      }
-      setComposioStatus("Fetching messages from Gmail");
-      const result = await importFromComposio(selectedMailbox.id, composioForm, destination);
-      setComposioResult(result);
-      setComposioStatus(null);
-      window.dispatchEvent(new Event("mailflare:messages-changed"));
-      fetchLinkedAccounts()
-        .then((data) => setLinkedAccounts(data.accounts))
-        .catch(() => {});
-    } catch (error) {
-      setComposioStatus(null);
-      setComposioError(
-        error instanceof Error ? error.message : "Composio import failed",
-      );
-    } finally {
-      setComposioLoading(false);
-    }
-  }
-
   return (
     <div className="space-y-6">
       <h1 className="sr-only">{t("settings.nav.import")}</h1>
@@ -324,18 +196,10 @@ export default function SettingsImportPage() {
       <ImportJobs refreshKey={jobsRefresh} />
 
       <section className="space-y-4">
+        <SettingsHeading title={t("importPage.title")} description={t("importPage.description")} />
         <div>
-          <h2 className="text-xl font-semibold text-neutral-900">
-            {t("importPage.title")}
-          </h2>
-          <p className="mt-1 text-sm text-neutral-500">
-            {t("importPage.description")}
-          </p>
-        </div>
-        <div className="space-y-1 overflow-hidden rounded-3xl">
-          <CardContent className="space-y-6 rounded-b-lg rounded-t-3xl bg-white p-6">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="import-source">{t("importPage.source")}</Label>
+          <CardContent className="space-y-6">
+            <SettingRow label={t("importPage.source")} htmlFor="import-source">
               <Select
                 id="import-source"
                 value={activeTab}
@@ -347,17 +211,17 @@ export default function SettingsImportPage() {
               >
                 <option value="file">{t("importPage.backupFile")}</option>
                 <option value="imap">{t("importPage.imap")}</option>
-                <option value="composio">{t("importPage.gmailComposio")}</option>
                 <option value="takeout">{t("importPage.takeout")}</option>
+                <option value="takeoutData">{t("importPage.takeoutData")}</option>
               </Select>
-            </div>
+            </SettingRow>
             {activeTab === "takeout" ? (
               <TakeoutImport />
+            ) : activeTab === "takeoutData" ? (
+              <TakeoutDataImport />
             ) : (
             <>
-            {(activeTab === "file" || activeTab === "imap") && (
-            <div className="space-y-2">
-              <Label>{t("importPage.chooseSections")}</Label>
+            <SettingRow label={t("importPage.chooseSections")}>
 
               <div className="relative">
                 <button
@@ -392,14 +256,12 @@ export default function SettingsImportPage() {
             Select Folders to import every source IMAP folder into matching
             Mailflare folders.
           </p> */}
-            </div>
-            )}
+            </SettingRow>
 
             {activeTab === "file" ? (
               <>
                 <form onSubmit={onFileSubmit} className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="import-files">{t("importPage.selectFile")}</Label>
+                  <SettingRow label={t("importPage.selectFile")} htmlFor="import-files" description={t("importPage.fileHint", { section: sourceLabel(fileImportSource) })} info={t("importPage.fileHintInfo")}>
                     <Input
                       id="import-files"
                       type="file"
@@ -410,10 +272,7 @@ export default function SettingsImportPage() {
                       }
                       className="block w-full rounded-md border border-neutral-200 bg-white px-3 py-1 text-sm shadow-sm shadow-neutral-200/50 file:mr-3 file:rounded-md file:border-0 file:bg-neutral-100 file:px-3 file:py-1.5 file:text-sm file:font-medium"
                     />
-                    <p className="text-xs leading-5 text-neutral-500">
-                      {t("importPage.fileHint", { section: sourceLabel(fileImportSource) })}
-                    </p>
-                  </div>
+                  </SettingRow>
                   {selectedSections.includes("others") && (
                     <p className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-700">
                       {t("importPage.othersNote")}
@@ -459,12 +318,11 @@ export default function SettingsImportPage() {
                   )}
                 </form>
               </>
-            ) : activeTab === "imap" ? (
+            ) : (
               <>
                 <form onSubmit={onImapSubmit} className="space-y-4">
-                  <div className="grid gap-3 md:grid-cols-[1fr_110px]">
-                    <div className="space-y-2">
-                      <Label htmlFor="imap-host">{t("importPage.host")}</Label>
+                  <div>
+                    <SettingRow label={t("importPage.host")} htmlFor="imap-host">
                       <Input
                         id="imap-host"
                         value={imapForm.host}
@@ -473,9 +331,8 @@ export default function SettingsImportPage() {
                         }
                         placeholder="imap.gmail.com"
                       />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="imap-port">{t("importPage.port")}</Label>
+                    </SettingRow>
+                    <SettingRow label={t("importPage.port")} htmlFor="imap-port">
                       <Input
                         id="imap-port"
                         type="number"
@@ -484,11 +341,10 @@ export default function SettingsImportPage() {
                           setImapForm({ ...imapForm, port: event.target.value })
                         }
                       />
-                    </div>
+                    </SettingRow>
                   </div>
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label htmlFor="imap-username">{t("importPage.username")}</Label>
+                  <div>
+                    <SettingRow label={t("importPage.username")} htmlFor="imap-username">
                       <Input
                         id="imap-username"
                         value={imapForm.username}
@@ -500,11 +356,8 @@ export default function SettingsImportPage() {
                         }
                         placeholder="you@example.com"
                       />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="imap-password">
-                        {t("importPage.passwordOrApp")}
-                      </Label>
+                    </SettingRow>
+                    <SettingRow label={t("importPage.passwordOrApp")} htmlFor="imap-password">
                       <Input
                         id="imap-password"
                         type="password"
@@ -517,15 +370,12 @@ export default function SettingsImportPage() {
                         }
                         autoComplete="off"
                       />
-                    </div>
+                    </SettingRow>
                   </div>
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label htmlFor="imap-limit">
-                        {imapForm.importAll
+                  <div>
+                    <SettingRow label={imapForm.importAll
                           ? t("importPage.perBatch")
-                          : t("importPage.perSource")}
-                      </Label>
+                          : t("importPage.perSource")} htmlFor="imap-limit">
                       <Input
                         id="imap-limit"
                         type="number"
@@ -539,34 +389,24 @@ export default function SettingsImportPage() {
                           })
                         }
                       />
-                    </div>
-                    <label className="flex items-end gap-2 pb-2 text-sm text-neutral-700">
-                      <Checkbox
+                    </SettingRow>
+                    <SettingRow label={t("importPage.importAll")} htmlFor="imap-importAll">
+                      <Switch
+                        id="imap-importAll"
                         checked={imapForm.importAll}
-                        onChange={(event) =>
-                          setImapForm({
-                            ...imapForm,
-                            importAll: event.target.checked,
-                          })
-                        }
+                        onCheckedChange={(importAll) => setImapForm({ ...imapForm, importAll })}
                       />
-                      {t("importPage.importAll")}
-                    </label>
-                    <label className="flex items-end gap-2 pb-2 text-sm text-neutral-700">
-                      <Checkbox
+                    </SettingRow>
+                    <SettingRow label={t("importPage.useTls")} htmlFor="imap-secure">
+                      <Switch
+                        id="imap-secure"
                         checked={imapForm.secure}
-                        onChange={(event) =>
-                          setImapForm({
-                            ...imapForm,
-                            secure: event.target.checked,
-                          })
-                        }
+                        onCheckedChange={(secure) => setImapForm({ ...imapForm, secure })}
                       />
-                      {t("importPage.useTls")}
-                    </label>
+                    </SettingRow>
                   </div>
                   <p className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs leading-5 text-neutral-500">
-                    {t("importPage.imapNote")}
+                    {t("importPage.imapNote")} <InfoHint text={t("importPage.imapNoteInfo")} />
                   </p>
                   <Button
                     type="submit"
@@ -615,244 +455,7 @@ export default function SettingsImportPage() {
                   )}
                 </form>
               </>
-            ) : activeTab === "composio" ? (
-              <>
-                <form onSubmit={onComposioSubmit} className="space-y-4">
-                  {composioAccounts.length > 0 && (
-                    <div className="space-y-2">
-                      <Label htmlFor="composio-saved">Gmail accounts from Composio</Label>
-                      <Select
-                        id="composio-saved"
-                        value={composioAccounts.some((account) => account.connectedAccountId === composioForm.connectedAccountId.trim()) ? composioForm.connectedAccountId.trim() : ""}
-                        onChange={(event) => {
-                          const accountId = event.target.value;
-                          if (!accountId) return;
-                          setComposioForm((current) => ({ ...current, connectedAccountId: accountId }));
-                          loadGmailLabels(accountId);
-                        }}
-                        className="text-sm w-full py-2"
-                      >
-                        <option value="">Choose a Gmail account…</option>
-                        {composioAccounts.map((account) => {
-                          const linked = linkedAccounts.find(
-                            (item) => item.connectedAccountId === account.connectedAccountId,
-                          );
-                          const mailboxLabel = linked
-                            ? ` — linked to ${linked.mailboxName ?? linked.mailboxLocalPart ?? linked.mailboxId}`
-                            : "";
-                          return (
-                            <option key={account.connectedAccountId} value={account.connectedAccountId}>
-                              {account.email ?? account.connectedAccountId}
-                              {mailboxLabel}
-                            </option>
-                          );
-                        })}
-                      </Select>
-                    </div>
-                  )}
-                  <div className="space-y-2">
-                    <Label htmlFor="composio-account">
-                      Composio connected account ID
-                    </Label>
-                    <Input
-                      id="composio-account"
-                      value={composioForm.connectedAccountId}
-                      onChange={(event) =>
-                        setComposioForm({
-                          ...composioForm,
-                          connectedAccountId: event.target.value,
-                        })
-                      }
-                      onBlur={(event) => loadGmailLabels(event.target.value)}
-                      placeholder="ca_..."
-                      autoComplete="off"
-                    />
-                    <p className="text-xs leading-5 text-neutral-500">
-                      Find the ID under Connected Accounts at
-                      app.composio.dev. Your Composio API key is configured on
-                      the server, and your Google token never reaches Mailflare.
-                    </p>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="composio-source-label">Gmail folder (source)</Label>
-                    <Select
-                      id="composio-source-label"
-                      value={sourceLabelId}
-                      onChange={(event) => applyGmailLabel(event.target.value)}
-                      className="text-sm w-full py-2"
-                    >
-                      <option value="">All mail (or use a custom query below)</option>
-                      {gmailLabels.length > 0 && (
-                        <optgroup label="System">
-                          {gmailLabels
-                            .filter((label) => label.type === "system")
-                            .map((label) => (
-                              <option key={label.id} value={label.id}>
-                                {getGmailLabelDisplayName(label)}
-                              </option>
-                            ))}
-                        </optgroup>
-                      )}
-                      {gmailLabels.some((label) => label.type === "user") && (
-                        <optgroup label="Labels">
-                          {gmailLabels
-                            .filter((label) => label.type === "user")
-                            .map((label) => (
-                              <option key={label.id} value={label.id}>
-                                {getGmailLabelDisplayName(label)}
-                              </option>
-                            ))}
-                        </optgroup>
-                      )}
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="composio-query">
-                      Gmail search query (optional)
-                    </Label>
-                    <Input
-                      id="composio-query"
-                      value={composioForm.query}
-                      onChange={(event) => {
-                        setSourceLabelId("");
-                        setComposioForm({
-                          ...composioForm,
-                          query: event.target.value,
-                        });
-                      }}
-                      placeholder='e.g. "in:inbox" or "from:news@example.com"'
-                    />
-                  </div>
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label htmlFor="composio-destination">
-                        Import destination
-                      </Label>
-                      <Select
-                        id="composio-destination"
-                        value={composioForm.destination}
-                        onChange={(event) =>
-                          setComposioForm({
-                            ...composioForm,
-                            destination: event.target.value,
-                          })
-                        }
-                        className="text-sm w-full py-2"
-                      >
-                        <optgroup label="Mail sections">
-                          {composioSystemDestinations.map((item) => (
-                            <option key={item.value} value={item.value}>
-                              {item.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="Folders">
-                          {composioFolders.map((folder) => (
-                            <option key={folder.id} value={`folder:${folder.id}`}>
-                              {folder.name}
-                            </option>
-                          ))}
-                          <option value={COMPOSIO_NEW_FOLDER}>
-                            New folder…
-                          </option>
-                        </optgroup>
-                      </Select>
-                    </div>
-                    {composioForm.destination === COMPOSIO_NEW_FOLDER && (
-                      <div className="space-y-2">
-                        <Label htmlFor="composio-new-folder">
-                          New folder name
-                        </Label>
-                        <Input
-                          id="composio-new-folder"
-                          value={composioForm.newFolderName}
-                          onChange={(event) =>
-                            setComposioForm({
-                              ...composioForm,
-                              newFolderName: event.target.value,
-                            })
-                          }
-                          placeholder="e.g. Gmail"
-                        />
-                      </div>
-                    )}
-                  </div>
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label htmlFor="composio-limit">Message limit</Label>
-                      <Input
-                        id="composio-limit"
-                        type="number"
-                        min={1}
-                        max={50}
-                        value={composioForm.limit}
-                        onChange={(event) =>
-                          setComposioForm({
-                            ...composioForm,
-                            limit: event.target.value,
-                          })
-                        }
-                      />
-                    </div>
-                    <label className="flex items-end gap-2 pb-2 text-sm text-neutral-700">
-                      <Checkbox
-                        checked={composioForm.saveLink}
-                        disabled={linkedElsewhere}
-                        onChange={(event) =>
-                          setComposioForm({
-                            ...composioForm,
-                            saveLink: event.target.checked,
-                          })
-                        }
-                      />
-                      Link this account to {selectedMailbox?.localPart ?? "this mailbox"} for future syncing
-                    </label>
-                  </div>
-                  {linkedElsewhere && (
-                    <p className="rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-700">
-                      This account is already linked to{" "}
-                      {linkedAccountForForm?.mailboxName ?? linkedAccountForForm?.mailboxLocalPart ?? "another mailbox"}
-                      . You can import from it here without changing that link.
-                    </p>
-                  )}
-                  <p className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs leading-5 text-neutral-500">
-                    Messages are imported into{" "}
-                    {getComposioDestinationLabel(composioForm.destination, composioFolders)}{" "}
-                    of {selectedMailbox?.localPart ?? "the selected mailbox"}.
-                    Existing messages are skipped automatically.
-                  </p>
-                  <Button
-                    type="submit"
-                    disabled={
-                      !selectedMailbox ||
-                      !composioForm.connectedAccountId ||
-                      composioLoading
-                    }
-                  >
-                    <Link2 className="h-4 w-4" />
-                    {composioLoading ? "Importing..." : "Import from Gmail"}
-                  </Button>
-                  {composioStatus && (
-                    <div
-                      className="space-y-1 text-xs text-neutral-500"
-                      aria-live="polite"
-                    >
-                      {composioStatus}
-                    </div>
-                  )}
-                  {composioResult && (
-                    <p className="rounded-lg border border-green-100 bg-green-50 px-4 py-3 text-sm text-green-700">
-                      {formatImportResult(composioResult)}
-                    </p>
-                  )}
-                  {composioError && (
-                    <p className="rounded-lg border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
-                      {composioError}
-                    </p>
-                  )}
-                </form>
-              </>
-            ) : null}
+            )}
             </>
             )}
           </CardContent>
