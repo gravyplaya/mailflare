@@ -1,5 +1,5 @@
 import { isNewerVersion } from "./releases-utils";
-import type { DecorateListEvent, HookName, PluginDefinition } from "@mailflare/plugin-sdk";
+import type { DecorateListEvent, HookEvents, HookName, PluginDefinition } from "@mailflare/plugin-sdk";
 import { plugins } from "@/plugins/generated";
 import { pluginsForHook, runHook, type HookRunOptions } from "./bus-utils";
 import { pluginContext } from "./context";
@@ -57,7 +57,7 @@ export async function emitAfterDeliver(env: CloudflareEnv, event: { messageId: s
 	await run(env, "email:afterDeliver", () => ({ ...event })).catch((error) => console.error("Plugin hooks failed after delivery", error));
 }
 
-export async function emitAfterReceive(env: CloudflareEnv, event: { messageId: string; mailboxId: string }): Promise<void> {
+export async function emitAfterReceive(env: CloudflareEnv, event: HookEvents["message:afterReceive"]["event"]): Promise<void> {
 	await run(env, "message:afterReceive", () => ({ ...event })).catch((error) => console.error("Plugin hooks failed after receiving", error));
 }
 

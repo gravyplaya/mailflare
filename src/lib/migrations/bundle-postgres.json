@@ -748,6 +748,19 @@
         "CREATE UNIQUE INDEX \"meeting_links_request_idx\" ON \"meeting_links\" USING btree (\"user_id\",\"request_id\");",
         "CREATE INDEX \"meeting_links_event_idx\" ON \"meeting_links\" USING btree (\"event_id\");"
       ]
+    },
+    {
+      "name": "0090_gatekeeper.sql",
+      "statements": [
+        "CREATE TABLE \"gatekeeper_senders\" (\n\t\"user_id\" text NOT NULL,\n\t\"email\" text NOT NULL,\n\t\"approved_at\" bigint NOT NULL,\n\tCONSTRAINT \"gatekeeper_senders_user_id_email\" PRIMARY KEY(\"user_id\", \"email\")\n);",
+        "ALTER TABLE \"gatekeeper_senders\" ADD CONSTRAINT \"gatekeeper_senders_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+        "CREATE TABLE \"gatekeeper_items\" (\n\t\"id\" text PRIMARY KEY NOT NULL,\n\t\"user_id\" text NOT NULL,\n\t\"mailbox_id\" text,\n\t\"message_id\" text NOT NULL,\n\t\"sender_email\" text NOT NULL,\n\t\"sender\" text NOT NULL,\n\t\"subject\" text NOT NULL,\n\t\"received_at\" bigint NOT NULL\n);",
+        "ALTER TABLE \"gatekeeper_items\" ADD CONSTRAINT \"gatekeeper_items_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+        "CREATE INDEX \"gatekeeper_items_user_received_idx\" ON \"gatekeeper_items\" USING btree (\"user_id\",\"received_at\");",
+        "CREATE TABLE \"gatekeeper_settings\" (\n\t\"user_id\" text PRIMARY KEY NOT NULL,\n\t\"first_time\" boolean DEFAULT true NOT NULL,\n\t\"unapproved\" boolean DEFAULT true NOT NULL\n);",
+        "ALTER TABLE \"gatekeeper_settings\" ADD CONSTRAINT \"gatekeeper_settings_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+        "INSERT INTO \"gatekeeper_senders\" (\"user_id\", \"email\", \"approved_at\")\nSELECT DISTINCT \"user_id\", \"email\", 0 FROM \"contacts\" WHERE \"approved\" IS TRUE OR \"priority\" IS TRUE\nON CONFLICT (\"user_id\", \"email\") DO NOTHING;"
+      ]
     }
   ]
 }

@@ -2041,6 +2041,39 @@ export const calendarSyncTargets = sqliteTable("calendar_sync_targets", {
 	updatedAt: timestamp("updated_at").notNull().$defaultFn(() => new Date()),
 });
 
+/**
+ * The Gatekeeper list (the gatekeeper plugin): mail from senders an account has not approved yet, or who are new
+ * to the mailbox. It is a list only; the mail itself stays where Mailflare filed it.
+ */
+export const gatekeeperSenders = sqliteTable("gatekeeper_senders", {
+	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	/** The sender's address, in lower case. */
+	email: text("email").notNull(),
+	approvedAt: timestamp("approved_at").notNull().$defaultFn(() => new Date()),
+}, (t) => [uniqueIndex("gatekeeper_senders_sender_idx").on(t.userId, t.email)]);
+
+export const gatekeeperItems = sqliteTable("gatekeeper_items", {
+	id: text("id").primaryKey(),
+	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+	mailboxId: text("mailbox_id"),
+	/** The listed message. Not a foreign key: this app's tables must not depend on the Email app's tables. */
+	messageId: text("message_id").notNull(),
+	senderEmail: text("sender_email").notNull(),
+	/** The sender as written in the message. */
+	sender: text("sender").notNull(),
+	subject: text("subject").notNull(),
+	receivedAt: timestamp("received_at").notNull(),
+}, (t) => [index("gatekeeper_items_user_received_idx").on(t.userId, t.receivedAt)]);
+
+/** Which rules an account wants its Gatekeeper list to use; a missing row means both. */
+export const gatekeeperSettings = sqliteTable("gatekeeper_settings", {
+	userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+	/** List mail from senders who are new to the mailbox. */
+	firstTime: bool("first_time").notNull().default(true),
+	/** List mail from senders the account has not approved. */
+	unapproved: bool("unapproved").notNull().default(true),
+});
+
 export const schema = {
 	users,
 	domains,
@@ -2089,6 +2122,9 @@ export const schema = {
 	pluginRecords,
 	linkedCalendars,
 	calendarSyncTargets,
+	gatekeeperSenders,
+	gatekeeperItems,
+	gatekeeperSettings,
 	meetingLinks,
 	agentJobs,
 	agentDraftMetadata,

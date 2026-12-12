@@ -34,6 +34,21 @@ async function listKnownDomains(db: AppDatabase, userId: string): Promise<string
 	return [...contactRows, ...ownRows].map((row) => row.domain).filter(Boolean);
 }
 
+/**
+ * Whether, by the spam filter's rule, an address is new to this account's mailbox: not a contact, and not one the
+ * filter has seen before. Meant for a message that was just stored and already counted, so an address seen only
+ * for that one message still counts as new.
+ */
+export async function isFirstTimeSender(db: AppDatabase, input: { userId: string; mailboxId: string | null; sender: string }): Promise<boolean> {
+	const sender = input.sender.trim().toLowerCase();
+	if (!sender || !input.mailboxId) return false;
+	const [contact] = await db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, input.userId), eq(contacts.email, sender))).limit(1);
+	if (contact) return false;
+	const [record] = await db.select({ messagesSeen: spamReputation.messagesSeen }).from(spamReputation)
+		.where(and(eq(spamReputation.mailboxId, input.mailboxId), eq(spamReputation.type, "email"), eq(spamReputation.key, sender))).limit(1);
+	return (record?.messagesSeen ?? 0) <= 1;
+}
+
 export async function analyzeSpam(db: AppDatabase, input: SpamAnalysisInput): Promise<SpamAnalysisResult> {
 	const spamThreshold = SPAM_STRICTNESS_THRESHOLDS[input.strictness ?? "normal"] ?? SPAM_THRESHOLDS.spam;
 	const prepared = prepareSpamContent(input.message);
