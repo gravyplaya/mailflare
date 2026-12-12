@@ -22,6 +22,7 @@ export type AuthErrorCode =
 	| "account_disabled"
 	| "passkey_cancelled"
 	| "code_mismatch"
+	| "code_skew"
 	| "invalid_credentials"
 	| "password_incorrect"
 	| "invalid_request"
@@ -49,6 +50,7 @@ export const AUTH_ERROR_MESSAGES: Record<AuthErrorCode, string> = {
 	account_disabled: "This account is disabled.",
 	passkey_cancelled: "The passkey prompt was cancelled or timed out.",
 	code_mismatch: "That code did not match.",
+	code_skew: "That code looks right but is from a different time. Check the date, time and time zone on your device and try again.",
 	invalid_credentials: "Invalid email or password.",
 	password_incorrect: "Password is incorrect.",
 	invalid_request: "Invalid request.",

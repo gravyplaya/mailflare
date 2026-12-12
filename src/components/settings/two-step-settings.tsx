@@ -55,6 +55,7 @@ export function TwoStepSettings() {
 	const [error, setError] = useState<string | null>(null);
 	const [qrSvg, setQrSvg] = useState<string | null>(null);
 	const [secret, setSecret] = useState("");
+	const [keyCopied, setKeyCopied] = useState(false);
 	const [code, setCode] = useState("");
 	const [codes, setCodes] = useState<string[] | null>(null);
 
@@ -218,6 +219,23 @@ export function TwoStepSettings() {
 						<details className="text-xs text-neutral-500">
 							<summary className="cursor-pointer">{t("mfa.cantScan")}</summary>
 							<code className="mt-2 block break-all rounded-md bg-neutral-50 p-2 font-mono text-neutral-800">{secret}</code>
+						{/* The pending secret is reused across attempts, so an authenticator entry from an earlier attempt is the usual reason a code fails. */}
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="mt-2"
+							onClick={() => {
+								void navigator.clipboard.writeText(secret).then(() => {
+									setKeyCopied(true);
+									window.setTimeout(() => setKeyCopied(false), 2000);
+								});
+							}}
+						>
+							<Copy className="h-4 w-4" />
+							{keyCopied ? t("common.copied") : t("common.copy")}
+						</Button>
+						<p className="mt-2 text-fg-muted">{t("mfa.keyHint", { last4: secret.slice(-4) })}</p>
 						</details>
 						<div className="space-y-2">
 							<Label htmlFor="mfa-code">{t("mfa.sixDigitCode")}</Label>
