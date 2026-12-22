@@ -22,7 +22,7 @@ The fork is built on upstream's `main` as it was right after the `v0.6.5` releas
 | Two-step sign-in keeps a pending secret | `src/lib/auth/mfa.ts`, `src/lib/auth/totp.ts` | Enrolment reuses a stored, unconfirmed secret |
 | IMAP mail connector | `mailflare.config.json` | The connector is in the plugin list, so the build includes it |
 
-Both plugins arrive switched off. An administrator turns them on under **Admin → Updates**, on the Installed tab.
+Both plugins are on like every other app, until an administrator switches one off under **Admin → Updates**, on the Installed tab. On 0.6.0 they arrived switched off; upstream has since removed that setting, and the fork follows upstream.
 
 ## Apps that upstream ships from their own repositories
 
