@@ -1,3 +1,5 @@
+import type { OutboundFailure } from "@/lib/email/outbound-failure-types";
+
 export type MessageStatus = "received" | "sent" | "draft" | "queued" | "failed" | "archived" | "trash" | "spam";
 
 export type MessageFolder = "inbox" | "promotions" | "starred" | "snoozed" | "sent" | "scheduled" | "drafts" | "archived" | "trash" | "spam";
@@ -28,6 +30,7 @@ export type Message = {
 	textBody?: string | null;
 	htmlBody?: string | null;
 	status: MessageStatus | string;
+	deliveryFailure?: OutboundFailure;
 	read: boolean;
 	starred: boolean;
 	snoozedUntil?: string | null;

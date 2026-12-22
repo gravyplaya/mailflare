@@ -7,6 +7,7 @@ import Database from "better-sqlite3";
 import { build } from "esbuild";
 import { generateAll, readApps, splitStatements } from "../scripts/generate-app-baselines.mjs";
 import { orderByDependencies, schemaTableNames, validateOwnedTables } from "../scripts/resolve-plugins-utils.mjs";
+import { readMigrationFiles } from "../scripts/plugin-migration-files.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = mkdtempSync(join(root, "tests", ".tmp-plugin-migrations-"));
@@ -39,7 +40,7 @@ const catalogJson = JSON.parse(readFileSync(join(root, "src/plugins/catalog.json
 const bundle = apps.map((app) => ({
 	id: app.id,
 	tables: app.tables,
-	migrations: Object.fromEntries([["sqlite", "sqlite"], ["postgres", "pg"], ["mysql", "mysql"]].map(([dialect, folder]) => [dialect, readdirSync(join(app.dir, "migrations", folder)).filter((name) => name.endsWith(".sql")).sort().map((file) => ({ name: file.replace(/\.sql$/, ""), ...(file.endsWith("_baseline.sql") ? { baseline: true } : {}), statements: splitStatements(readFileSync(join(app.dir, "migrations", folder, file), "utf8")) }))])),
+	migrations: readMigrationFiles({ directory: app.dir }),
 }));
 
 /** Like D1: `batch` is one transaction. */
@@ -89,20 +90,46 @@ const owned = (id) => apps.find((app) => app.id === id).tables;
 const ledger = (sqlite) => sqlite.prepare("SELECT plugin_id, name FROM plugin_migrations ORDER BY plugin_id, name").all();
 const opts = (extra = {}) => ({ bundle, includeDisabled: true, ...extra });
 
-test("no table has two owners, and every owned table is in the schema", () => {
-	const catalog = apps.map((app) => ({ id: app.id, kind: "app", tables: app.tables }));
+test("every owned table has one owner and comes from the core schema or its plugin's migrations", () => {
+	const catalog = apps.map(({ id, kind, tables }) => ({ id, kind, tables }));
 	const schema = schemaTableNames(readFileSync(join(root, "src/db/schema/index.ts"), "utf8"));
-	const owners = validateOwnedTables(catalog, schema);
+	const files = new Map(bundle.map(({ id, migrations }) => [id, migrations]));
+	const owners = validateOwnedTables(catalog, schema, files);
 	assert.equal(owners.size, apps.reduce((total, app) => total + app.tables.length, 0));
-	assert.throws(() => validateOwnedTables([...catalog, { id: "other", kind: "app", tables: ["messages"] }], schema), /both own the table "messages"/);
-	assert.throws(() => validateOwnedTables([{ id: "x", kind: "app", tables: ["nope"] }], schema), /not in the schema/);
-	assert.throws(() => validateOwnedTables([{ id: "x", kind: "feature", tables: ["users"] }], schema), /only an app can own tables/);
+	assert.throws(() => validateOwnedTables([...catalog, { id: "other", kind: "app", tables: ["messages"] }], schema, files), /both own the table "messages"/);
+	assert.throws(() => validateOwnedTables([{ id: "x", kind: "app", tables: ["nope"] }], schema), /no migration in migrations\/sqlite creates it/);
+	assert.throws(() => validateOwnedTables([{ id: "x", kind: "feature", tables: ["users"] }], schema), /cannot claim core table "users"/);
 	// Core tables stay unclaimed.
 	for (const table of ["users", "domains", "contacts", "dav_collections", "dav_changes", "dav_sync_state", "plugin_migrations"]) assert.equal(owners.has(table), false, table);
 	// The catalog the app reads carries the same claims.
 	assert.deepEqual(catalogJson.available.filter((plugin) => plugin.tables).map((plugin) => [plugin.id, plugin.tables]).sort(), apps.map((app) => [app.id, app.tables]).sort());
 	assert.equal(lib.ownerOfTable("calendar_events"), "app-calendar");
 	assert.equal(lib.ownerOfTable("users"), null);
+});
+
+test("an extension can migrate its own tables from a numbered file without a core table or baseline", async () => {
+	const id = "sample-extension";
+	const tables = ["extension_notes"];
+	const catalog = [{ id, kind: "feature", tables }];
+	const steps = [{ name: "0001_notes", statements: ["-- Plugin-owned\nCREATE TABLE IF NOT EXISTS extension_notes (id VARCHAR(64) PRIMARY KEY)"] }];
+	const migrations = { sqlite: steps, postgres: steps, mysql: steps };
+	const files = new Map([[id, migrations]]);
+	assert.equal(validateOwnedTables(catalog, [], files).get(tables[0]), id);
+	assert.throws(() => validateOwnedTables(catalog, [], new Map([[id, { ...migrations, mysql: [] }]])), /no migration in migrations\/mysql creates it/);
+	assert.throws(() => validateOwnedTables([{ ...catalog[0], tables: [] }], [], files), /creates "extension_notes".*does not own it/);
+	const { sqlite, db } = database();
+	try {
+		const options = { bundle: [{ id, tables, migrations }] };
+		sqlite.prepare("INSERT INTO plugin_states (plugin_id, enabled, updated_at) VALUES (?, 0, 1)").run(id);
+		assert.deepEqual(await lib.applyPluginMigrations(db, "sqlite", options), []);
+		assert.deepEqual(shape(sqlite, tables), []);
+		sqlite.prepare("UPDATE plugin_states SET enabled = 1 WHERE plugin_id = ?").run(id);
+		assert.deepEqual(await lib.applyPluginMigrations(db, "sqlite", options), [`plugin:${id}/0001_notes`]);
+		assert.match(shape(sqlite, tables)[0], /^table extension_notes: /);
+		assert.deepEqual(await lib.applyPluginMigrations(db, "sqlite", options), []);
+	} finally {
+		sqlite.close();
+	}
 });
 
 test("apps are migrated after the apps they use", () => {
@@ -120,8 +147,7 @@ test("a baseline is only recorded where the tables already exist", async () => {
 	const pending = await lib.getPendingPluginMigrations(db, "sqlite", opts());
 	assert.ok(pending.includes("plugin:app-calendar/0000_baseline"));
 	const applied = await lib.applyPluginMigrations(db, "sqlite", opts());
-	// Booking and Calendar sync also create a table from their own numbered file; every other app only records its baseline.
-	assert.deepEqual(applied.sort(), [...apps.map((app) => `plugin:${app.id}/0000_baseline`), "plugin:app-booking/0001_bookings", "plugin:app-calendar-sync/0001_calendar_sync_targets"].sort());
+	assert.deepEqual(applied.sort(), bundle.flatMap((plugin) => plugin.migrations.sqlite.map((migration) => `plugin:${plugin.id}/${migration.name}`)).sort());
 	assert.deepEqual([...new Set(ledger(sqlite).map((row) => row.plugin_id))].sort(), apps.map((app) => app.id).sort());
 	assert.deepEqual(shape(sqlite, owned("app-calendar")), before);
 	assert.deepEqual(await lib.applyPluginMigrations(db, "sqlite", opts()), []);
@@ -129,18 +155,22 @@ test("a baseline is only recorded where the tables already exist", async () => {
 
 test("an app that is switched off waits for its migrations", async () => {
 	const { sqlite, db } = database();
-	// Video Calls arrives off, Calendar is on by default; saved choices override.
-	let applied = await lib.applyPluginMigrations(db, "sqlite", { bundle });
-	assert.ok(!applied.some((name) => name.includes("app-calls")));
-	assert.ok(applied.includes("plugin:app-calendar/0000_baseline"));
-	// A table made by a numbered file goes with the ledger rows, as "Remove data" does it.
-	sqlite.exec("DROP TABLE bookings");
-	sqlite.prepare("DELETE FROM plugin_migrations").run();
-	sqlite.prepare("INSERT INTO plugin_states (plugin_id, enabled, updated_at) VALUES ('app-drive', 0, 1)").run();
-	applied = await lib.applyPluginMigrations(db, "sqlite", { bundle });
-	assert.ok(!applied.some((name) => name.includes("app-drive")));
-	assert.deepEqual(await lib.getPendingPluginMigrations(db, "sqlite", { bundle, only: "app-drive" }), []);
-	assert.deepEqual(await lib.applyPluginMigrations(db, "sqlite", { bundle, only: "app-drive", includeDisabled: true }), ["plugin:app-drive/0000_baseline"]);
+	try {
+		const drive = bundle.find((plugin) => plugin.id === "app-drive");
+		const expected = drive.migrations.sqlite.map(({ name }) => `plugin:${drive.id}/${name}`);
+		assert.ok(expected.includes("plugin:app-drive/0000_baseline"));
+
+		// Every app is on by default unless it has been switched off.
+		sqlite.prepare("INSERT INTO plugin_states (plugin_id, enabled, updated_at) VALUES ('app-drive', 0, 1)").run();
+		const applied = await lib.applyPluginMigrations(db, "sqlite", { bundle });
+		assert.ok(applied.includes("plugin:app-calls/0000_baseline"));
+		assert.ok(applied.includes("plugin:app-calendar/0000_baseline"));
+		assert.ok(!applied.some((name) => name.startsWith("plugin:app-drive/")));
+		assert.deepEqual(await lib.getPendingPluginMigrations(db, "sqlite", { bundle, only: drive.id }), []);
+		assert.deepEqual(await lib.applyPluginMigrations(db, "sqlite", opts({ only: drive.id })), expected);
+	} finally {
+		sqlite.close();
+	}
 });
 
 test("cleanup refuses while the app is on, and for Email", () => {
@@ -243,15 +273,15 @@ test("PostgreSQL: each baseline recreates exactly what the core migrations made"
 		const triggers = (await pg.query(`select tgname, pg_get_triggerdef(oid) as d from pg_trigger where not tgisinternal and tgrelid in (select oid from pg_class where relname in ${list}) order by 1`)).rows;
 		return JSON.stringify({ columns, indexes, constraints, triggers });
 	};
-	for (const app of apps) {
+	for (const app of apps.filter(({ baselineTables }) => baselineTables.length > 0)) {
 		const baseline = readFileSync(join(app.dir, "migrations/pg/0000_baseline.sql"), "utf8");
 		const functions = [...new Set([...baseline.matchAll(/FUNCTION (\w+)\(/g)].map((match) => match[1]))];
-		const before = await snapshot(app.tables);
+		const before = await snapshot(app.baselineTables);
 		const sources = (await pg.query("select proname, md5(prosrc) as m from pg_proc where proname = any($1) order by 1", [functions])).rows;
-		for (const table of app.tables) await pg.exec(`DROP TABLE IF EXISTS "${table}" CASCADE`);
+		for (const table of app.baselineTables) await pg.exec(`DROP TABLE IF EXISTS "${table}" CASCADE`);
 		for (const name of functions) await pg.exec(`DROP FUNCTION IF EXISTS ${name}() CASCADE`);
 		for (const statement of splitStatements(baseline)) await pg.exec(statement);
-		assert.equal(await snapshot(app.tables), before, app.id);
+		assert.equal(await snapshot(app.baselineTables), before, app.id);
 		assert.deepEqual((await pg.query("select proname, md5(prosrc) as m from pg_proc where proname = any($1) order by 1", [functions])).rows, sources, `${app.id} functions`);
 	}
 	await pg.close();

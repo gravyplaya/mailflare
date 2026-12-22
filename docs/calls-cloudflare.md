@@ -4,12 +4,12 @@ Voice and video calls for the **Calls** app, run on **Cloudflare RealtimeKit**. 
 
 ## Prerequisites
 
-- The **Calls** app switched on (Admin → Plugins) and the Cloudflare video plugin in your build.
+- The **Calls** app switched on (Admin → System) and the Cloudflare video plugin in your build.
 - Mailflare reachable at a secure address: set `APP_URL` to `https://…`. Browsers only allow camera and microphone on https.
 
 ## Set up
 
-1. In the Cloudflare dashboard, create an API token with the **Realtime** (or **Realtime Admin**) permission. You can reuse `CF_TOKEN` if you add that permission to it.
+1. In the Cloudflare dashboard, create an API token with the **Realtime** (or **Realtime Admin**) permission. You can reuse `CF_TOKEN` if you add that permission to it. The prefilled token link in [Deploy to Cloudflare](deploy-cloudflare.md#1-create-cf_token) does not include it, so add **Account → Cloudflare Realtime: Edit** by hand.
 2. Set these variables on Mailflare:
 
 | Variable | What it is |

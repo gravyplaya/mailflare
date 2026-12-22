@@ -7,7 +7,6 @@ import {
   Mail,
   Settings,
   Palette,
-  Puzzle,
   BadgeDollarSign,
   Users,
   Route,
@@ -66,8 +65,7 @@ const sections: { id?: string; labelKey?: TranslationKey; links: AdminNavLink[] 
       { href: "/accounts", labelKey: "admin.nav.accounts", icon: Users },
       { href: "/agent", labelKey: "admin.nav.agent", icon: Bot, permission: "primary" },
       { href: "/api-keys", labelKey: "admin.nav.apiKeys", icon: KeyRound, permission: "primary" },
-      { href: "/plugins", labelKey: "admin.nav.plugins", icon: Puzzle, permission: "primary" },
-      { href: "/system", labelKey: "admin.nav.system", icon: Server, permission: "primary" },
+      { href: "/updates", labelKey: "admin.nav.system", icon: Server, permission: "primary" },
       { href: "/activity", labelKey: "admin.nav.activity", icon: Activity, permission: "primary" },
       { href: "/backups", labelKey: "admin.nav.backups", icon: DatabaseBackup, permission: "primary" },
     ],
@@ -117,7 +115,7 @@ export function AdminNav({ className, query }: { className?: string; query: stri
 
   return (
     <SidebarScaffold className={className} header={<SidebarHeader href="/inbox" label={t("account.admin")} />} footer={<SidebarFooter />}>
-      <div className={cn("space-y-4", minimal && "space-y-2 pl-1")}>
+      <div className={cn("space-y-4 md:pt-8", minimal && "space-y-2 pl-1")}>
         {sections.map((section, sectionIndex) => {
           const sectionLabel = section.labelKey ? t(section.labelKey) : undefined;
           const links = section.links

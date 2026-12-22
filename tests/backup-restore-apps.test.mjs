@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import Database from "better-sqlite3";
 import { memoryBucket } from "./helpers/memory-bucket.mjs";
+import { createdMigrationTables } from "../scripts/plugin-migration-files.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = mkdtempSync(join(root, "tests", ".tmp-backup-apps-"));
@@ -43,7 +44,14 @@ function database() {
 	const sqlite = new Database(":memory:");
 	sqlite.pragma("foreign_keys = ON");
 	for (const migration of migrations) for (const statement of migration.statements) sqlite.exec(statement);
-	for (const plugin of generated.plugins) for (const file of plugin.migrations.sqlite) if (!file.baseline) for (const statement of file.statements) sqlite.exec(statement);
+	const present = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
+	for (const plugin of generated.plugins) {
+		for (const file of plugin.migrations.sqlite) {
+			const tables = [...createdMigrationTables([file])];
+			if (file.baseline && tables.length && tables.every((table) => present.get(table))) continue;
+			for (const statement of file.statements) sqlite.exec(statement);
+		}
+	}
 	sqlite.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', 'u1@example.test', 'U', 'x', 1)").run();
 	return sqlite;
 }

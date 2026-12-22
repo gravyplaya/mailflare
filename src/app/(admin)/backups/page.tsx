@@ -36,6 +36,7 @@ import { Switch } from "@/components/ui/switch";
 import { BACKUP_TABLE_GROUPS } from "@/lib/backups/table-groups";
 import type { TranslationKey } from "@/lib/i18n/types";
 import type { BackupItem, BackupSettings } from "./types";
+import { PageHeader, Skeleton } from "@/design-system";
 import {
   WEEKDAYS,
   downloadBackup,
@@ -116,16 +117,7 @@ export default function BackupsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl md:text-3xl font-medium text-neutral-900">
-            {t("backups.title")}
-          </h1>
-          <p className="mt-1 text-sm text-neutral-500">
-            {t("backups.description")}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+      <PageHeader title={t("backups.title")} description={t("backups.description")} primaryAction={<><div className="flex items-center gap-2">
           <Input
             ref={restoreInput}
             type="file"
@@ -160,8 +152,7 @@ export default function BackupsPage() {
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
-        </div>
-      </div>
+        </div></>} />
 
       {restoreFile ? <RestoreDialog file={restoreFile} preview={previewRestore} restore={restoreBackup} onClose={() => setRestoreFile(null)} /> : null}
       {storedRestore ? <RestoreDialog file={storedRestore} preview={previewStoredRestore} restore={restoreStoredBackup} onClose={() => setStoredRestore(null)} /> : null}
@@ -247,6 +238,12 @@ export default function BackupsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5 pt-5">
+          {!settings && backups.isLoading && (
+            <div className="flex items-center justify-between gap-4 border-t border-neutral-100 pt-5">
+              <p className="text-sm font-medium">{t("backups.enableAutomatic")}</p>
+              <Skeleton className="h-6 w-10 rounded-full" />
+            </div>
+          )}
           {settings && (
             <>
               <div className="flex items-center justify-between gap-4 border-t border-neutral-100 pt-5">

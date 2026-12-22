@@ -12,7 +12,6 @@
 		"description": "A list of mail from senders you have not approved yet, or who are new to you.",
 		"kind": "app",
 		"legacy": false,
-		"defaultEnabled": false,
 		"requires": {
 			"app-email": "^1.0.0"
 		},
@@ -30,7 +29,6 @@
 		"app": {
 			"href": "/gatekeeper",
 			"labelKey": "gatekeeper.title",
-			"icon": "ShieldCheck",
 			"order": 15,
 			"routes": [
 				"gatekeeper"

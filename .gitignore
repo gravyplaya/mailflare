@@ -81,8 +81,21 @@ src/plugins/generated-video.ts
 /src/plugins/catalog.json
 /src/plugins/generated-app-routes.ts
 /src/plugins/generated-app-pages.tsx
+/src/plugins/generated-apps.ts
 /src/plugins/generated-migrations.json
-/external
+/public/app-icons/
+# Plugins, downloaded from their own repositories by scripts/fetch-plugins.mjs.
+# This fork's own plugins stay in the repository (see scripts/fork-plugins.mjs).
+/packages/*
+!/packages/plugin-app-gatekeeper/
+!/packages/plugin-app-calendar-sync/
 
 # The installation's own config: committed once as a starting point, then ignored so an update never replaces edits to it
 /mailflare.config.json
+
+# Local working notes
+/archived/
+
+# npm only: a second lock file goes stale and Cloudflare would pick it
+/pnpm-lock.yaml
+/pnpm-workspace.yaml

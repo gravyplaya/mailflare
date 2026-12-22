@@ -30,7 +30,7 @@ export async function describeInstallation(db: D1Database): Promise<CurrentInsta
 	} catch (error) {
 		if (!isMissingTableError(error)) throw error;
 	}
-	const apps: InstalledApp[] = catalog.available.filter((plugin) => plugin.kind === "app").map((plugin) => ({
+	const apps: InstalledApp[] = catalog.available.filter((plugin) => plugin.kind === "app" || plugin.tables?.length).map((plugin) => ({
 		id: plugin.id,
 		name: plugin.name,
 		version: plugin.version,
@@ -39,8 +39,9 @@ export async function describeInstallation(db: D1Database): Promise<CurrentInsta
 		tables: (plugin.tables ?? []).filter((table) => BACKUP_TABLES.includes(table)),
 		present: (plugin.tables ?? []).filter((table) => existing.has(table)),
 		migration: newest.get(plugin.id) ?? null,
+		oldNames: plugin.oldNames ?? [],
 	}));
-	const plugins = catalog.available.map((plugin) => ({ id: plugin.id, version: plugin.version, enabled: !off.has(plugin.id) }));
+	const plugins = catalog.available.map((plugin) => ({ id: plugin.id, version: plugin.version, enabled: !off.has(plugin.id), oldNames: plugin.oldNames ?? [] }));
 	return { mailflare: catalog.coreVersion, apps, plugins, fingerprint: await sha256(JSON.stringify([catalog.coreVersion, apps.map((app) => [app.id, app.version, app.enabled, app.inBuild, app.present.length, app.migration]), plugins.map((plugin) => [plugin.id, plugin.enabled])])) };
 }
 

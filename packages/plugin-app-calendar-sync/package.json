@@ -12,7 +12,6 @@
 		"description": "Keep linked Google Calendars in step with this calendar, through Composio.",
 		"kind": "app",
 		"legacy": false,
-		"defaultEnabled": false,
 		"requires": {
 			"app-calendar": "^1.0.0"
 		},
@@ -33,7 +32,6 @@
 		"app": {
 			"href": "/calendar-sync",
 			"labelKey": "calendarSync.title",
-			"icon": "CalendarPlus",
 			"order": 25,
 			"routes": [
 			"calendar-sync"

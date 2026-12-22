@@ -106,6 +106,8 @@ export const INTERNAL_TABLES = [
 	"webauthn_challenges",
 	"passkey_enrollment_grants",
 	"auth_step_ups",
+	// OIDC sign-in attempts and hand-off tickets are single-use bearer secrets, omitted like webauthn_challenges.
+	"oidc_attempts",
 	// Single-use undo-token consumption records. Restoring a stale claim would
 	// let an already-used undo token be replayed, and the table is rewritten by
 	// the installation that owns the tokens.
@@ -429,7 +431,7 @@ async function applyDatabaseBackupDocument(db: D1Database, document: DatabaseBac
 	// These tables gained columns after they shipped; a backup from a newer database drops the ones this database
 	// lacks here instead of failing after the teardown.
 	const grownColumns = new Map<string, Set<string>>();
-	for (const table of ["domain_deliverability", "deliverability_reports", "app_settings", "mailboxes", "api_keys", "calendar_events", "contacts", "dav_collections"]) {
+	for (const table of ["domain_deliverability", "deliverability_reports", "app_settings", "domains", "mailboxes", "api_keys", "calendar_events", "contacts", "dav_collections"]) {
 		if (existing.has(table)) grownColumns.set(table, await listColumnNames(db, table));
 	}
 	// With the admin's go-ahead (a backup from a newer version), every table drops the columns this database lacks.

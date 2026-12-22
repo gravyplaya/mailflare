@@ -5,6 +5,7 @@ import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { memoryBucket } from "./helpers/memory-bucket.mjs";
+import { createdMigrationTables } from "../scripts/plugin-migration-files.mjs";
 import Database from "better-sqlite3";
 
 /*
@@ -29,6 +30,8 @@ await build({
 const backup = await import(pathToFileURL(join(outDir, "backup.mjs")).href);
 const { restoreDatabaseRecords, restoreStoredBackup, restoreStoredWithChoices, previewStoredBackup } = backup;
 const { migrations } = JSON.parse(readFileSync(join(root, "src/lib/migrations/bundle.json"), "utf8"));
+// The apps' own migrations, as an installation has them once its apps were switched on.
+const generated = JSON.parse(readFileSync(join(root, "src/plugins/generated-migrations.json"), "utf8"));
 
 /** Like D1: each statement on its own commits, `batch` is one transaction that rolls back on any failure. */
 function d1(sqlite) {
@@ -64,6 +67,16 @@ function database() {
 	const sqlite = new Database(":memory:");
 	sqlite.pragma("foreign_keys = ON");
 	for (const migration of migrations) for (const statement of migration.statements) sqlite.exec(statement);
+	// Core creates the tables the apps inherited from it. Their own numbered files run here too, as they do on an
+	// installation: without them a restore preview reports the app's migrations as pending.
+	const present = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
+	for (const plugin of generated.plugins) {
+		for (const file of plugin.migrations.sqlite) {
+			const tables = [...createdMigrationTables([file])];
+			if (file.baseline && tables.length && tables.every((table) => present.get(table))) continue;
+			for (const statement of file.statements) sqlite.exec(statement);
+		}
+	}
 	return sqlite;
 }
 
