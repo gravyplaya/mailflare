@@ -83,6 +83,11 @@ interface CloudflareEnv {
 	GITHUB_UPDATE_TOKEN?: string;
 	GITHUB_UPDATE_REF?: string;
 	GITHUB_UPDATE_REPO?: string;
+	/**
+	 * The repository the dashboard looks to for a newer Mailflare, as owner/repository; unset means upstream's.
+	 * This fork names its own repository, so the dashboard offers the fork's releases and never upstream's.
+	 */
+	UPDATE_SOURCE_REPOSITORY?: string;
 	/** Composio project API key; the Google Calendar sync plugin reaches linked Google accounts through it. */
 	COMPOSIO_API_KEY?: string;
 	/** Another Composio backend address (a regional or self-hosted one). */

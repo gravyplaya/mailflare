@@ -5,6 +5,10 @@ CF_TOKEN=your_api_token_with_zone_email_permissions
 # GITHUB_UPDATE_TOKEN=github_pat_with_actions_write
 # GITHUB_UPDATE_REPO=owner/repo
 # GITHUB_UPDATE_REF=main
+# Optional: the repository the dashboard looks to for a newer Mailflare, as owner/repository. Unset means upstream's.
+# A fork names its own repository here, and sets the same name as a repository Actions variable, which the update
+# workflow reads.
+# UPDATE_SOURCE_REPOSITORY=owner/repository
 
 # Legacy Global API Key alternative. Use this only instead of CF_TOKEN.
 # CF_EMAIL=you@example.com

@@ -138,9 +138,12 @@
 			},
 		],
 	},
-	// The repository a dashboard update deploys from (owner/repository).
+	// The repository a dashboard update deploys from (owner/repository). UPDATE_SOURCE_REPOSITORY is the repository
+	// the dashboard looks to for a newer Mailflare: this fork's own, so it offers the fork's releases and never
+	// upstream's. The repository's Actions variable of the same name, which the update workflow reads, is kept equal.
 	"vars": {
-		"GITHUB_UPDATE_REPO": "gravyplaya/mailflare"
+		"GITHUB_UPDATE_REPO": "gravyplaya/mailflare",
+		"UPDATE_SOURCE_REPOSITORY": "gravyplaya/mailflare"
 	},
 		// Worker Previews (non-production branch builds): previews do not inherit
 		// top-level bindings, so each binding is re-declared here against

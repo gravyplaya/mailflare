@@ -62,3 +62,7 @@ Tables the fork adds belong to exactly one backup group (see the backup table li
 ## Deployment settings
 
 `wrangler.jsonc` holds this fork's Cloudflare resources: the production database, the storage bucket and the preview resources. `GITHUB_UPDATE_REPO` names the repository a dashboard update deploys from, as `owner/repository`.
+
+`UPDATE_SOURCE_REPOSITORY` names the repository the dashboard looks to for a newer Mailflare. Upstream's dashboard compares with upstream's releases, and the update workflow it starts replaces the repository's whole tree with that release, keeping only `mailflare.config.json`. Taken from upstream, such an update would replace this fork. So the fork's dashboard looks to the fork's own repository (`gravyplaya/mailflare`): it offers the fork's releases, and offers nothing while the fork has none. Upgrades of this fork are made as described above, not through the dashboard.
+
+The repository carries the same name as a GitHub Actions variable, also `UPDATE_SOURCE_REPOSITORY`, because the update workflow reads it from there. The two are kept equal. The variable is set on GitHub, under the repository's Actions variables; it is not part of this repository.
