@@ -1,8 +1,11 @@
 name: Plugin list update
 
-# Started by the Admin → System screen. Changes mailflare.config.json (which plugins are built, at which version),
-# checks that each changed plugin's release downloads and matches its id and version, then commits and pushes once.
-# The push is what deploys.
+# Started by the Admin → System screen. Changes mailflare.config.json (which plugins are built, at which version)
+# and checks that each changed plugin's release downloads and matches its id and version.
+#
+# This fork: main accepts changes only through pull requests, so the change is committed to the branch named in
+# PLUGIN_UPDATE_BRANCH and offered as a pull request. Merging that pull request is what deploys. Upstream's workflow
+# commits and pushes to main once; see docs/this-fork.md.
 
 on:
   workflow_dispatch:
@@ -23,6 +26,11 @@ concurrency:
   group: plugin-list-update
   cancel-in-progress: false
 
+env:
+  # The one branch that carries the requested change until its pull request is merged or replaced.
+  PLUGIN_UPDATE_BRANCH: mailflare-plugin-update
+  GH_REPO: ${{ github.repository }}
+
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -32,7 +40,7 @@ jobs:
           UPDATE_TOKEN: ${{ secrets.MAILFLARE_UPDATE_TOKEN }}
         run: |
           if [ -z "${UPDATE_TOKEN}" ]; then
-            echo "::error::Add MAILFLARE_UPDATE_TOKEN as a repository Actions secret."
+            echo "::error::Add MAILFLARE_UPDATE_TOKEN as a repository Actions secret. It also needs permission to open pull requests."
             exit 1
           fi
 
@@ -49,18 +57,47 @@ jobs:
         env:
           CHANGES: ${{ inputs.changes }}
           BASE: ${{ inputs.base }}
-        run: node scripts/apply-plugin-changes.mjs
+        run: |
+          set -euo pipefail
+          node scripts/apply-plugin-changes.mjs
+          # What was asked for, in words, for the pull request.
+          node -e "const changes = JSON.parse(process.env.CHANGES); for (const [id, version] of Object.entries(changes.set ?? {})) console.log('- ' + id + ' → ' + version); for (const id of changes.remove ?? []) console.log('- ' + id + ' removed');" > "${RUNNER_TEMP}/plugin-changes.md"
 
-      - name: Commit and push
+      - name: Commit and offer a pull request
+        env:
+          GH_TOKEN: ${{ secrets.MAILFLARE_UPDATE_TOKEN }}
         run: |
           set -euo pipefail
           git config user.name "mailflare-update"
           git config user.email "mailflare-update@users.noreply.github.com"
           git add mailflare.config.json
+
+          # The branch of an earlier request, if there still is one: its pull request closes with it. The new commit
+          # is not a descendant of the earlier one, since both start from main, so the branch is replaced, not updated.
+          # Nothing is forced: the branch is gone before the new commit is pushed, and main is never pushed to.
+          git push origin --delete "${PLUGIN_UPDATE_BRANCH}" 2>/dev/null || true
+
           if git diff --cached --quiet; then
-            echo "The plugin list is already as requested."
+            echo "The plugin list is already as requested. Any pull request that offered another change is closed."
             exit 0
           fi
           git commit -m "Update the Mailflare plugin list"
-          # No force: a push someone else made in the meantime fails this run instead of being overwritten.
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          git push origin "HEAD:refs/heads/${PLUGIN_UPDATE_BRANCH}"
+
+          {
+            echo "Started from **Admin → Updates**. Merging this pull request changes which plugins are built, and at which release, and the merge is what deploys."
+            echo
+            cat "${RUNNER_TEMP}/plugin-changes.md"
+          } > "${RUNNER_TEMP}/pull-request-body.md"
+          # The branch was just recreated, so no pull request exists for it; the second command covers the one case
+          # where one does. A failure is reported below, in words.
+          url=$(gh pr create --base "${GITHUB_REF_NAME}" --head "${PLUGIN_UPDATE_BRANCH}" --title "Update the Mailflare plugin list" --body-file "${RUNNER_TEMP}/pull-request-body.md" 2>/dev/null \
+            || gh pr view "${PLUGIN_UPDATE_BRANCH}" --json url --jq .url 2>/dev/null \
+            || true)
+          if [ -z "${url}" ]; then
+            echo "::error::The change is committed to the branch ${PLUGIN_UPDATE_BRANCH}, but no pull request could be opened for it. Open one by hand from that branch, or give MAILFLARE_UPDATE_TOKEN permission to open pull requests."
+            exit 1
+          fi
+          echo "::notice title=Pull request opened::${url}"
+          echo "The change is offered as a pull request: ${url}" >> "${GITHUB_STEP_SUMMARY}"
+          echo "Merging it deploys. Until then the installation keeps its current plugin list." >> "${GITHUB_STEP_SUMMARY}"
