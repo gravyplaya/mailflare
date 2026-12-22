@@ -4,7 +4,7 @@ import { appOwnedTables } from "@/lib/plugins/owned-tables-utils";
 import { listBackupTables } from "./tables";
 
 const CORE_TABLE_GROUPS: { id: BackupTableGroupId; label: string; tables: DatabaseBackupTable[] }[] = [
-	{ id: "accounts", label: "Accounts and mailboxes", tables: ["users", "user_compose_preferences", "domains", "primary_domain", "domain_tracking_hosts", "email_suppressions", "domain_deliverability", "mailboxes", "mailbox_access", "mailbox_aliases", "contacts", "contact_details", "dav_collections", "dav_cards", "linked_accounts", "linked_calendars", "muted_threads", "api_keys", "mcp_key_mailboxes", "sessions", "password_reset_tokens", "mfa_recovery_codes", "login_challenges", "passkey_credentials"] },
+	{ id: "accounts", label: "Accounts and mailboxes", tables: ["users", "user_compose_preferences", "domains", "primary_domain", "domain_tracking_hosts", "email_suppressions", "domain_deliverability", "mailboxes", "mailbox_access", "mailbox_aliases", "contacts", "contact_details", "dav_collections", "dav_cards", "linked_accounts", "linked_calendars", "muted_threads", "api_keys", "mcp_key_mailboxes", "sessions", "password_reset_tokens", "mfa_recovery_codes", "login_challenges", "passkey_credentials", "user_identities"] },
 	{ id: "mail", label: "Mail and related data", tables: ["folders", "conversation_labels", "mailbox_promotion_settings", "mailbox_sender_preferences", "messages", "message_attachments", "shared_attachment_links", "outbound_jobs", "message_tracking", "message_opens", "follow_ups", "conversation_notes", "email_templates", "calendar_events", "dav_calendar_objects", "calendar_event_overrides", "calendar_occurrence_responses", "calendar_invite_tombstones", "booking_events", "booking_confirmation_templates", "bookings", "auto_reply_deliveries", "spam_token_stats", "spam_reputation", "spam_feedback"] },
 	{ id: "automation", label: "Routing and webhooks", tables: ["routing_rules", "webhooks", "webhook_deliveries"] },
 	{ id: "assistant", label: "Assistant and AI usage", tables: ["mailbox_agent_settings", "agent_conversations", "agent_chat_messages", "mcp_credentials", "agent_jobs", "agent_draft_metadata", "agent_send_approvals", "ai_usage"] },
@@ -12,13 +12,13 @@ const CORE_TABLE_GROUPS: { id: BackupTableGroupId; label: string; tables: Databa
 	{ id: "system", label: "App settings and history", tables: ["audit_logs", "backup_settings", "backups", "app_settings", "deliverability_reports", "dmarc_daily_stats", "tls_daily_stats", "deliverability_alerts", "license_settings", "plugin_states", "plugin_records", "meeting_links"] },
 ];
 
-/** The core groups plus, in the group named for its app, every table an app claims in its manifest. */
+/** The core groups and the tables declared by plugin manifests. Plugin tables default to the system group. */
 export const BACKUP_TABLE_GROUPS: { id: BackupTableGroupId; label: string; tables: DatabaseBackupTable[] }[] = (() => {
 	const owned = appOwnedTables();
 	const backed = listBackupTables(owned);
 	return CORE_TABLE_GROUPS.map((group) => ({
 		...group,
-		// The core lists keep the tables no app owns; an app's tables come from its manifest.
+		// Each manifest-owned table is assigned by groupOfAppTable.
 		tables: [...group.tables.filter((table) => !owned.has(table) && backed.includes(table)), ...backed.filter((table) => groupOfAppTable(table) === group.id)],
 	}));
 })();

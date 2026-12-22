@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 import { withDatabase } from "./src/db/with-database";
 import { withStorage } from "./src/lib/storage";
 import vinextHandler from "vinext/server/fetch-handler";
@@ -10,6 +12,7 @@ import {
 	isInboundQueueMessage,
 	isPluginJobMessage,
 	isWebhookRetryMessage,
+	isWorkerRealtimeOriginAllowed,
 	settleInboundFailure,
 	withD1BookmarkCookie,
 	withD1ReadSession,
@@ -23,7 +26,6 @@ import { processWebhookRetry, type WebhookRetryMessage } from "./src/lib/email/w
 import { createBatchBudget } from "./src/lib/deliverability/ingest";
 import { getUserAndSessionId } from "./src/lib/auth/session";
 import { getSessionTokenFromRequest } from "./src/lib/realtime/utils";
-import { hasValidSessionMutationOrigin } from "./src/lib/auth/origin";
 import { processAgentDraftJob } from "./src/lib/agent/jobs/utils";
 import { handleDavRequest, isDavPath } from "./src/lib/dav/handler";
 import { guardMtaStsHost, isMtaStsHost } from "./src/lib/deliverability/mta-sts";
@@ -50,7 +52,7 @@ export default {
 			if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
 				return new Response("Expected WebSocket upgrade", { status: 426 });
 			}
-			if (!hasValidSessionMutationOrigin(request)) {
+			if (!isWorkerRealtimeOriginAllowed(request, import.meta.env?.DEV ? rawEnv.APP_URL : undefined)) {
 				return new Response("Invalid origin", { status: 403 });
 			}
 

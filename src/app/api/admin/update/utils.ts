@@ -18,7 +18,17 @@ import packageMetadata from "../../../../../package.json";
 const GITHUB_API_URL = "https://api.github.com";
 const GITHUB_API_VERSION = "2026-03-10";
 const UPDATE_WORKFLOW = "deploy-update.yml";
-const UPDATE_SOURCE_REPOSITORY = "coworkinc/mailflare";
+const DEFAULT_UPDATE_SOURCE_REPOSITORY = "coworkinc/mailflare";
+
+/**
+ * The repository the dashboard looks to for a newer Mailflare: the one `UPDATE_SOURCE_REPOSITORY` names
+ * (`owner/repository`), else upstream's. A fork names its own repository here, so the dashboard offers that fork's
+ * releases and never upstream's. The update workflow reads the same name as a repository variable, and the two are
+ * kept equal: the workflow takes the code it deploys from there.
+ */
+export function updateSourceRepository(env: CloudflareEnv): string {
+  return env.UPDATE_SOURCE_REPOSITORY?.trim() || DEFAULT_UPDATE_SOURCE_REPOSITORY;
+}
 
 export async function authorizeAdminRequest(request: Request) {
   const env = getEnv();
@@ -153,9 +163,9 @@ function isNewerVersion(
 }
 
 /** The tag of the latest published release, or null while the source repository has none. */
-async function getLatestReleaseTag(): Promise<string | null> {
+async function getLatestReleaseTag(env: CloudflareEnv): Promise<string | null> {
   const { data, response } = await githubRequest<GitHubReleaseResponse>(
-    `/repos/${UPDATE_SOURCE_REPOSITORY}/releases/latest`,
+    `/repos/${updateSourceRepository(env)}/releases/latest`,
   );
   if (response.status === 404) return null;
   if (!response.ok || !data?.tag_name) {
@@ -169,11 +179,11 @@ async function getCommitStatus(env: CloudflareEnv) {
   const ref = await getDispatchRef(config);
   const owner = config.repository.split("/")[0];
   const { data: upstream } = await githubRequest<GitHubRepositoryResponse>(
-    `/repos/${UPDATE_SOURCE_REPOSITORY}`,
+    `/repos/${updateSourceRepository(env)}`,
   );
   const branch = upstream?.default_branch ?? "main";
   const { data, response } = await githubRequest<GitHubCompareResponse>(
-    `/repos/${UPDATE_SOURCE_REPOSITORY}/compare/${branch}...${owner}:${ref}`,
+    `/repos/${updateSourceRepository(env)}/compare/${branch}...${owner}:${ref}`,
   );
   if (!response.ok || typeof data?.behind_by !== "number") {
     throw new Error(
@@ -215,13 +225,13 @@ export async function getUpdateStatus(
       configuration,
       configured,
       currentVersion,
-      repository: UPDATE_SOURCE_REPOSITORY,
+      repository: updateSourceRepository(env),
       targetVersion: sha.slice(0, 7),
       targetCommit: sha,
     };
   }
 
-  const targetTag = (await getLatestReleaseTag()) ?? undefined;
+  const targetTag = (await getLatestReleaseTag(env)) ?? undefined;
   const targetVersion = targetTag?.replace(/^v/, "");
 
   return {
@@ -230,7 +240,7 @@ export async function getUpdateStatus(
     configuration,
     configured,
     currentVersion,
-    repository: UPDATE_SOURCE_REPOSITORY,
+    repository: updateSourceRepository(env),
     targetVersion,
     targetTag,
   };

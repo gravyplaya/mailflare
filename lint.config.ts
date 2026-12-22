@@ -185,7 +185,7 @@ const lintConfig = {
     ...designSystemRules("warn")
   },
   "ignorePatterns": [
-    "packages/plugin-sdk/src/host/**",
+    "src/plugins/sdk/host/**",
     ".next/**",
     ".next-node/**",
     ".vinext/**",
@@ -212,6 +212,7 @@ const lintConfig = {
     {
       // Files that were migrated before they moved into an app package stay strict.
       "files": [
+        "packages/plugin-app-email/src/system/components/messages/failed-delivery.tsx",
         "packages/plugin-app-*/src/system/components/messages/message-source-dialog.tsx",
         "packages/plugin-app-*/src/system/components/message-actions/message-actions.tsx",
         "packages/plugin-app-*/src/system/components/message-actions/message-reply-bar.tsx",

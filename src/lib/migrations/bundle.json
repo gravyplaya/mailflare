@@ -1207,6 +1207,31 @@
       ]
     },
     {
+      "name": "0122_send_as.sql",
+      "statements": [
+        "ALTER TABLE `app_settings` ADD `send_as_enabled` integer NOT NULL DEFAULT 0;",
+        "ALTER TABLE `domains` ADD `send_as` integer NOT NULL DEFAULT 0;"
+      ]
+    },
+    {
+      "name": "0123_dns_check_ignored.sql",
+      "statements": [
+        "ALTER TABLE `domains` ADD `dns_check_ignored` integer NOT NULL DEFAULT 0;"
+      ]
+    },
+    {
+      "name": "0124_oidc_sign_in.sql",
+      "statements": [
+        "CREATE TABLE `oidc_attempts` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`state_hash` text NOT NULL,\n\t`purpose` text NOT NULL,\n\t`nonce_hash` text,\n\t`code_verifier` text,\n\t`user_id` text,\n\t`binding_hash` text NOT NULL,\n\t`expires_at` integer NOT NULL,\n\t`used_at` integer,\n\t`created_at` integer NOT NULL,\n\tFOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+        "CREATE UNIQUE INDEX `oidc_attempts_state_hash_unique` ON `oidc_attempts` (`state_hash`);",
+        "CREATE INDEX `oidc_attempts_user_idx` ON `oidc_attempts` (`user_id`);",
+        "CREATE INDEX `oidc_attempts_expires_idx` ON `oidc_attempts` (`expires_at`);",
+        "CREATE TABLE `user_identities` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`issuer` text NOT NULL,\n\t`subject` text NOT NULL,\n\t`user_id` text NOT NULL,\n\t`created_at` integer NOT NULL,\n\t`last_login_at` integer,\n\tFOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE cascade\n);",
+        "CREATE UNIQUE INDEX `user_identities_subject_idx` ON `user_identities` (`issuer`,`subject`);",
+        "CREATE UNIQUE INDEX `user_identities_user_issuer_idx` ON `user_identities` (`user_id`,`issuer`);"
+      ]
+    },
+    {
       "name": "0900_gatekeeper.sql",
       "statements": [
         "CREATE TABLE `gatekeeper_senders` (\n\t`user_id` text NOT NULL REFERENCES `users`(`id`) ON DELETE cascade,\n\t`email` text NOT NULL,\n\t`approved_at` integer NOT NULL,\n\tPRIMARY KEY (`user_id`, `email`)\n);",

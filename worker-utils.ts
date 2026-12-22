@@ -2,11 +2,24 @@ import { getDatabaseConfig } from "./src/db/with-database";
 import { withD1Session } from "./src/lib/d1-session-context";
 import { findD1Connector } from "./src/lib/platform/registry";
 import { isMissingColumnError, isMissingTableError } from "./src/lib/database-errors";
+import { hasValidSessionMutationOrigin } from "./src/lib/auth/origin";
 import { deadLetterInboundMail } from "./src/lib/email/dead-letter";
 import type { InboundQueueMessage } from "./src/lib/email/inbound";
 import type { WebhookRetryMessage } from "./src/lib/email/webhooks";
 import type { ImportJobMessage } from "./src/lib/import/jobs-types";
 import type { PluginJobMessage } from "./src/lib/plugins/jobs-types";
+
+export function isWorkerRealtimeOriginAllowed(request: Request, localAppUrl?: string): boolean {
+	if (hasValidSessionMutationOrigin(request)) return true;
+	if (!localAppUrl) return false;
+	// A local TLS proxy can replace the request URL with its HTTP upstream address.
+	try {
+		const { origin, protocol } = new URL(localAppUrl);
+		return (protocol === "https:" || protocol === "http:") && hasValidSessionMutationOrigin(request, origin);
+	} catch {
+		return false;
+	}
+}
 
 export function isInboundQueueMessage(payload: unknown): payload is InboundQueueMessage {
 	return (

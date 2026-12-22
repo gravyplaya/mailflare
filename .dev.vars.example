@@ -5,6 +5,10 @@ CF_TOKEN=your_api_token_with_zone_email_permissions
 # GITHUB_UPDATE_TOKEN=github_pat_with_actions_write
 # GITHUB_UPDATE_REPO=owner/repo
 # GITHUB_UPDATE_REF=main
+# Optional: the repository the dashboard looks to for a newer Mailflare, as owner/repository. Unset means upstream's.
+# A fork names its own repository here, and sets the same name as a repository Actions variable, which the update
+# workflow reads.
+# UPDATE_SOURCE_REPOSITORY=owner/repository
 
 # Legacy Global API Key alternative. Use this only instead of CF_TOKEN.
 # CF_EMAIL=you@example.com
@@ -36,6 +40,17 @@ CF_TOKEN=your_api_token_with_zone_email_permissions
 # S3_REGION=us-east-1
 # S3_ACCESS_KEY_ID=AKIA...
 # S3_SECRET_ACCESS_KEY=your_secret_access_key
+
+# Saved passwords of added email accounts (16+ characters).
+# MAILFLARE_ENCRYPTION_KEY=
+
+# Single sign-on through any OpenID Connect provider (off unless COWORKINC_OIDC_ISSUER is set).
+# COWORKINC_OIDC_ISSUER=https://idp.example.com/realms/main
+# COWORKINC_OIDC_CLIENT_ID=mailflare
+# COWORKINC_OIDC_CLIENT_SECRET=
+# COWORKINC_OIDC_LABEL=SSO
+# COWORKINC_OIDC_REQUIRED_CLAIMS=
+# COWORKINC_PASSWORD_LOGIN=
 
 # Optional: Composio project API key for the Google Calendar sync plugin.
 # Create a connected account for Google Calendar at app.composio.dev, then link it
