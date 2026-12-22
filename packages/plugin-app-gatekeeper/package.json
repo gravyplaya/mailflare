@@ -29,7 +29,6 @@
 		"app": {
 			"href": "/gatekeeper",
 			"labelKey": "gatekeeper.title",
-			"icon": "ShieldCheck",
 			"order": 15,
 			"routes": [
 				"gatekeeper"

@@ -30,6 +30,8 @@ Since Mailflare 0.6.1 every app and plugin lives in its own repository. The buil
 
 **The fork's own plugins stay in this repository.** `packages/plugin-app-calendar-sync` and `packages/plugin-app-gatekeeper` are committed here; `.gitignore` and `.dockerignore` name them as exceptions to the downloaded plugins. The download leaves a folder alone whose `package.json` already has the pinned version, so they are never fetched. The Dockerfile copies them in before the download runs.
 
+Each carries its icon as an `icon.png`, as upstream's apps do since they are shown from the Launcher: the shield with a check and the calendar with a plus the fork had used as named icons, drawn in the green and blue of the design system's palette. They are plainer than upstream's glossy icons and can be replaced by dropping other files of that name into the two folders.
+
 **A change inside a downloaded app is kept as a patch.** The sync needs a service and a change notification inside Calendar, and inline images need three changes inside Email. Each is a patch under `fork/patches/plugin-<id>/`, and `scripts/fork-plugins.mjs` applies the patches to the downloaded app after every download and before the resolver reads it. The step runs as part of `npm run db:bundle`, which the dev, build and test commands all run first. A patch that is already applied is left alone.
 
 When an app's release changes what a patch touches, the build stops and names the patch and the app's version. Port the fork's change to the new release, then refresh the patch: make the change in the downloaded folder, and store the difference from the untouched download as the new patch file.

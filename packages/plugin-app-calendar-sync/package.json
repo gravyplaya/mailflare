@@ -32,7 +32,6 @@
 		"app": {
 			"href": "/calendar-sync",
 			"labelKey": "calendarSync.title",
-			"icon": "CalendarPlus",
 			"order": 25,
 			"routes": [
 			"calendar-sync"
