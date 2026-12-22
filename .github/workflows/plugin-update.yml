@@ -21,6 +21,8 @@ on:
 
 permissions:
   contents: read
+  # To open the pull request that offers the change. The push to the plugin-update branch uses the update token.
+  pull-requests: write
 
 concurrency:
   group: plugin-list-update
@@ -40,7 +42,7 @@ jobs:
           UPDATE_TOKEN: ${{ secrets.MAILFLARE_UPDATE_TOKEN }}
         run: |
           if [ -z "${UPDATE_TOKEN}" ]; then
-            echo "::error::Add MAILFLARE_UPDATE_TOKEN as a repository Actions secret. It also needs permission to open pull requests."
+            echo "::error::Add MAILFLARE_UPDATE_TOKEN as a repository Actions secret."
             exit 1
           fi
 
@@ -65,7 +67,9 @@ jobs:
 
       - name: Commit and offer a pull request
         env:
-          GH_TOKEN: ${{ secrets.MAILFLARE_UPDATE_TOKEN }}
+          # The workflow's own token opens the pull request; the push above used the update token, which needs no
+          # permission for pull requests.
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "mailflare-update"
@@ -90,12 +94,13 @@ jobs:
             cat "${RUNNER_TEMP}/plugin-changes.md"
           } > "${RUNNER_TEMP}/pull-request-body.md"
           # The branch was just recreated, so no pull request exists for it; the second command covers the one case
-          # where one does. A failure is reported below, in words.
-          url=$(gh pr create --base "${GITHUB_REF_NAME}" --head "${PLUGIN_UPDATE_BRANCH}" --title "Update the Mailflare plugin list" --body-file "${RUNNER_TEMP}/pull-request-body.md" 2>/dev/null \
-            || gh pr view "${PLUGIN_UPDATE_BRANCH}" --json url --jq .url 2>/dev/null \
-            || true)
+          # where one does. What either command reports is kept, and shown if neither succeeds.
+          errors="${RUNNER_TEMP}/pull-request-error.log"
+          if ! url=$(gh pr create --base "${GITHUB_REF_NAME}" --head "${PLUGIN_UPDATE_BRANCH}" --title "Update the Mailflare plugin list" --body-file "${RUNNER_TEMP}/pull-request-body.md" 2>"${errors}"); then
+            url=$(gh pr view "${PLUGIN_UPDATE_BRANCH}" --json url --jq .url 2>>"${errors}") || url=""
+          fi
           if [ -z "${url}" ]; then
-            echo "::error::The change is committed to the branch ${PLUGIN_UPDATE_BRANCH}, but no pull request could be opened for it. Open one by hand from that branch, or give MAILFLARE_UPDATE_TOKEN permission to open pull requests."
+            echo "::error::The change is committed to the branch ${PLUGIN_UPDATE_BRANCH}, but no pull request could be opened for it: $(tr '\n' ' ' < "${errors}" | cut -c1-400). Open one by hand from that branch."
             exit 1
           fi
           echo "::notice title=Pull request opened::${url}"

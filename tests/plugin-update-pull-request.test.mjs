@@ -27,7 +27,8 @@ test("a request replaces the branch of the one before it, before it decides whet
 	assert.match(workflow.slice(unchanged, unchanged + 200), /already as requested/);
 });
 
-test("the pull request is opened with the update token, which therefore needs permission to open pull requests", () => {
-	assert.match(workflow, /MAILFLARE_UPDATE_TOKEN/);
-	assert.match(workflow, /permission to open pull requests/);
+test("the pull request is opened with the workflow's own token, which the workflow grants permission to open pull requests", () => {
+	assert.match(workflow, /pull-requests: write/);
+	assert.match(workflow, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+	assert.match(workflow, /MAILFLARE_UPDATE_TOKEN/, "the update token still checks out and pushes");
 });
