@@ -68,3 +68,11 @@ Tables the fork adds belong to exactly one backup group (see the backup table li
 `UPDATE_SOURCE_REPOSITORY` names the repository the dashboard looks to for a newer Mailflare. Upstream's dashboard compares with upstream's releases, and the update workflow it starts replaces the repository's whole tree with that release, keeping only `mailflare.config.json`. Taken from upstream, such an update would replace this fork. So the fork's dashboard looks to the fork's own repository (`gravyplaya/mailflare`): it offers the fork's releases, and offers nothing while the fork has none. Upgrades of this fork are made as described above, not through the dashboard.
 
 The repository carries the same name as a GitHub Actions variable, also `UPDATE_SOURCE_REPOSITORY`, because the update workflow reads it from there. The two are kept equal. The variable is set on GitHub, under the repository's Actions variables; it is not part of this repository.
+
+## Plugin changes from the dashboard
+
+The dashboard's **Admin → Updates** screen starts this repository's `plugin-update.yml` workflow to install, update or remove plugins. Upstream's workflow commits the new plugin list to `main` and pushes, and that push is what deploys. This repository accepts changes to `main` only through pull requests, so the fork's workflow commits the change to the branch `mailflare-plugin-update` and opens a pull request from it. **Merging that pull request is what deploys.** Cloudflare builds the pull request as a preview first, which also tries the fork's patches against the plugins' new releases.
+
+A later request replaces that branch, so only one change is ever waiting, and its pull request is the latest request. A request that leaves the list as it already is removes the branch instead, which closes the waiting pull request. That is what the dashboard's **Undo this change** sends.
+
+Two things follow for the dashboard. It shows **Deploying** from the save until a new build is live, and it does not accept another save during the first fifteen minutes; after fifteen minutes without a deploy it offers to undo the change. Ignore that offer while the pull request is still open: nothing is deployed until it is merged. And `MAILFLARE_UPDATE_TOKEN` needs permission to open pull requests as well as to push.
