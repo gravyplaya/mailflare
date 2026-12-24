@@ -1,0 +1,228 @@
+diff --git a/src/routes/messages/counts/utils.ts b/src/routes/messages/counts/utils.ts
+index 4475e9fb..0b28613d 100644
+--- a/src/routes/messages/counts/utils.ts
++++ b/src/routes/messages/counts/utils.ts
+@@ -46,7 +46,7 @@ export function buildMessageCounts(rows: MessageCountRow[]): MessageCounts {
+ 			if (unread) folders[folder].unread += weight;
+ 		}
+ 
+-		if (row.folderId) {
++		if (row.folderId && row.status !== "trash" && row.status !== "spam" && row.status !== "draft" && row.status !== "template") {
+ 			const folderCount = customFolders[row.folderId] ?? { total: 0, unread: 0 };
+ 			folderCount.total += weight;
+ 			if (unread) folderCount.unread += weight;
+diff --git a/src/routes/messages/navigation/route.ts b/src/routes/messages/navigation/route.ts
+index 15777ba2..792bf7ab 100644
+--- a/src/routes/messages/navigation/route.ts
++++ b/src/routes/messages/navigation/route.ts
+@@ -10,6 +10,7 @@ import { getCurrentUser } from "@mailflare/plugin-sdk/host/lib/auth/cookies";
+ import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
+ import { categoryScopeCondition } from "@mailflare/plugin-sdk/host/lib/promotions/settings";
+ import { hasLabelId } from "@mailflare/plugin-sdk/host/lib/labels/conditions";
++import { isMissingTableError } from "@mailflare/plugin-sdk/host/lib/database-errors";
+ import { getMailboxAccessLevel, listAccessibleMailboxIds } from "@mailflare/plugin-sdk/host/lib/mailboxes/access";
+ import { scopeUnifiedMailboxes } from "@mailflare/plugin-sdk/host/lib/plugins/host";
+ import type { MessageFolder } from "@mailflare/plugin-sdk/host/hooks/types";
+@@ -55,7 +56,10 @@ async function getHandler(request: Request) {
+ 
+ 	conditions.push(draftsVisibleTo(user.id));
+ 
+-	if (folder === "inbox") {
++	if (labelId) {
++		conditions.push(hasLabelId(labelId));
++		conditions.push(notInArray(messages.status, ["trash", "spam", "draft", "template"]));
++	} else if (folder === "inbox") {
+ 		conditions.push(eq(messages.direction, "inbound"));
+ 		conditions.push(eq(messages.status, "received"));
+ 		if (!folderId) {
+@@ -86,9 +90,18 @@ async function getHandler(request: Request) {
+ 		conditions.push(eq(messages.status, folder));
+ 	}
+ 	if (folderId) conditions.push(eq(messages.folderId, folderId));
+-	if (labelId) conditions.push(hasLabelId(labelId));
+ 
+-	const { rows, hasNewer, hasOlder } = await loadNavigationRows(db, conditions, around, windowSize);
++	let rows: NavigationRow[];
++	let hasNewer: boolean;
++	let hasOlder: boolean;
++	try {
++		({ rows, hasNewer, hasOlder } = await loadNavigationRows(db, conditions, around, windowSize));
++	} catch (error) {
++		if (labelId && isMissingTableError(error)) {
++			return NextResponse.json({ messages: [], hasNewer: false, hasOlder: false });
++		}
++		throw error;
++	}
+ 
+ 	const entries: MessageNavigationEntry[] = [];
+ 	if (grouped) {
+diff --git a/src/routes/messages/route.ts b/src/routes/messages/route.ts
+index cfba9c7c..735efe9d 100644
+--- a/src/routes/messages/route.ts
++++ b/src/routes/messages/route.ts
+@@ -89,6 +89,10 @@ async function getHandler(request: Request) {
+ 	}
+ 	if (labelId) {
+ 		conditions.push(hasLabelId(labelId));
++		// Labels span folders (including archived IMAP folders and sent mail), excluding trash, spam and drafts.
++		if (!status) {
++			conditions.push(notInArray(messages.status, ["trash", "spam", "draft", "template"]));
++		}
+ 	}
+ 	if (status) {
+ 		conditions.push(eq(messages.status, status));
+@@ -97,7 +101,7 @@ async function getHandler(request: Request) {
+ 	if (status !== "template") {
+ 		conditions.push(ne(messages.status, "template"));
+ 	}
+-	if (status === "received" && !folderId) {
++	if (status === "received" && !folderId && !labelId) {
+ 		conditions.push(isNull(messages.folderId));
+ 		conditions.push(or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date()))!);
+ 		// Promotions is its own view, only for mailboxes that turned it on; the Inbox hides what `separate` mailboxes moved there.
+@@ -120,7 +124,7 @@ async function getHandler(request: Request) {
+ 	if (read === "read") {
+ 		conditions.push(eq(messages.read, true));
+ 		// A conversation with anything unread is listed as unread only, never in both.
+-		if (groupByThread && status === "received" && !folderId) {
++		if (groupByThread && status === "received" && !folderId && !labelId) {
+ 			const other = aliasedTable(messages, "unread_member");
+ 			conditions.push(notExists(db.select({ id: other.id }).from(other).where(and(
+ 				eq(other.threadId, messages.threadId),
+diff --git a/src/system/components/messages/message-folder-page.tsx b/src/system/components/messages/message-folder-page.tsx
+index 74516098..614f2161 100644
+--- a/src/system/components/messages/message-folder-page.tsx
++++ b/src/system/components/messages/message-folder-page.tsx
+@@ -164,7 +164,8 @@ function supportsRowActions(folder: MessageFolderConfig["folder"]): boolean {
+ 
+ /** Whether the action takes the row out of the folder that is on screen. */
+ function removesMessageFromFolder(config: MessageFolderConfig, action: RowMessageAction): boolean {
+-	if (action === "archive" || action === "trash") return true;
++	if (action === "trash") return true;
++	if (action === "archive") return !config.labelId;
+ 	if (action === "inbox") {
+ 		return config.folder === "archived" || config.folder === "spam" || config.folder === "trash" || !!config.folderId;
+ 	}
+@@ -241,7 +242,7 @@ function MessageListRowComponent({
+ 	const navigation = useMessageNavigation(href, rowMessage);
+ 
+ 	// Which folder counts a read flip on this row moves; see unreadDeltas.
+-	const rowDeltas = useCallback((flip: number) => unreadDeltas({ folder: config.folder, folderId: config.folderId, mode: promotionMode, category: message.category }, flip), [config.folder, config.folderId, promotionMode, message.category]);
++	const rowDeltas = useCallback((flip: number) => unreadDeltas({ folder: config.folder, folderId: config.folderId ?? (config.labelId && (message.status !== "received" || message.folderId) ? config.labelId : undefined), mode: promotionMode, category: message.category }, flip), [config.folder, config.folderId, config.labelId, message.folderId, message.status, promotionMode, message.category]);
+ 
+ 	const runRowAction = useCallback(async (action: RowMessageAction) => {
+ 		const previousRead = read;
+@@ -368,7 +369,7 @@ function MessageListRowComponent({
+ 				{showCompactRowActions && supportsRowActions(config.folder) && message.direction === "inbound" && (
+ 					<MessageListRowActions
+ 						message={rowMessage}
+-						folder={config.folder}
++						folder={config.labelId && message.status === "archived" ? "archived" : config.folder}
+ 						folderId={config.folderId}
+ 						onAction={runRowAction}
+ 						compact
+@@ -499,7 +500,7 @@ function MessageListRowComponent({
+ 			{supportsRowActions(config.folder) && message.direction === "inbound" && (
+ 				<MessageListRowActions
+ 					message={rowMessage}
+-					folder={config.folder}
++					folder={config.labelId && message.status === "archived" ? "archived" : config.folder}
+ 					folderId={config.folderId}
+ 					onAction={runRowAction}
+ 					onSnoozeChange={onSnoozeChange}
+@@ -722,12 +723,12 @@ export function MessageFolderPage({
+ 		if (mailboxesLoading) return;
+ 		document.title = formatEmailPageTitle({
+ 			location: title,
+-			inbox: config.folder === "inbox" && !config.folderId,
++			inbox: config.folder === "inbox" && !config.folderId && !config.labelId,
+ 			total: titleTotal,
+ 			unread: titleUnread,
+ 			emailAddress: mailboxAddress,
+ 		});
+-	}, [title, config.folder, config.folderId, mailboxAddress, mailboxesLoading, titleTotal, titleUnread]);
++	}, [title, config.folder, config.folderId, config.labelId, mailboxAddress, mailboxesLoading, titleTotal, titleUnread]);
+ 
+ 	useEffect(() => {
+ 		if (listLoading) return;
+@@ -779,10 +780,10 @@ export function MessageFolderPage({
+ 		const currentSelectedMessageId = selectedMessageIdRef.current;
+ 		if (!currentSelectedMessageId || messageId !== currentSelectedMessageId) return;
+ 		const removesOpenMessage = snoozed
+-			? config.folder === "inbox" && !config.folderId
++			? config.folder === "inbox" && !config.folderId && !config.labelId
+ 			: config.folder === "snoozed";
+ 		if (removesOpenMessage && isCurrentMessageRoute(config.hrefPrefix, currentSelectedMessageId)) router.push(config.hrefPrefix);
+-	}, [config.folder, config.folderId, config.hrefPrefix, router]);
++	}, [config.folder, config.folderId, config.labelId, config.hrefPrefix, router]);
+ 
+ 	function toggleAllVisible(selected: boolean, rows: Message[] = messages) {
+ 		const visibleIds = new Set(rows.map((message) => message.id));
+@@ -858,7 +859,7 @@ export function MessageFolderPage({
+ 			: messages
+ 				.filter((message) => selectedIdSet.has(message.id))
+ 				.reduce<UnreadDeltas | null>((total, message) => mergeUnreadDeltas(total, unreadDeltas(
+-					{ folder: config.folder, folderId: config.folderId, mode: getPromotionMode(message), category: message.category },
++					{ folder: config.folder, folderId: config.folderId ?? (config.labelId && (message.status !== "received" || message.folderId) ? config.labelId : undefined), mode: getPromotionMode(message), category: message.category },
+ 					getUnreadFlipCount(message, readValue) * (readValue ? -1 : 1),
+ 				)), null);
+ 		if (readValue !== null) {
+diff --git a/src/system/components/messages/message-split-layout.tsx b/src/system/components/messages/message-split-layout.tsx
+index 62e79044..86b9bce7 100644
+--- a/src/system/components/messages/message-split-layout.tsx
++++ b/src/system/components/messages/message-split-layout.tsx
+@@ -76,9 +76,9 @@ export function MessageSplitLayout({
+ 	// resets the shared list here instead of from the page that happens to be
+ 	// mounted. Comparing keys keeps the initial mount from wiping a selection
+ 	// that the split view is about to show.
+-	const viewKey = [query, selectedMailbox?.id ?? "", config.folder, config.folderId ?? "", grouped, unreadOnly].join("\u0000");
++	const viewKey = [query, selectedMailbox?.id ?? "", config.folder, config.folderId ?? "", config.labelId ?? "", grouped, unreadOnly].join("\u0000");
+ 	const previousViewKey = useRef(viewKey);
+-	const folderKey = `${config.folder}\u0000${config.folderId ?? ""}`;
++	const folderKey = `${config.folder}\u0000${config.folderId ?? ""}\u0000${config.labelId ?? ""}`;
+ 	const previousFolderKey = useRef(folderKey);
+ 	const showBulkBar = selectedMessages.length > 0 && split;
+ 
+diff --git a/src/system/components/messages/use-custom-folder-config.ts b/src/system/components/messages/use-custom-folder-config.ts
+index 8abd5c5a..ba435ed2 100644
+--- a/src/system/components/messages/use-custom-folder-config.ts
++++ b/src/system/components/messages/use-custom-folder-config.ts
+@@ -7,7 +7,7 @@ import { getMailboxFolders } from "@mailflare/plugin-sdk/host/lib/folders/client
+ import type { CustomFolderSummary } from "./custom-folder-config-types";
+ import type { MessageFolderConfig } from "@mailflare/plugin-sdk/host/components/messages/types";
+ 
+-/** A label is the inbox list filtered to conversations that carry it. Mail is not moved. */
++/** A label lists conversations carrying it across folders (excluding trash, spam and drafts). */
+ export function useCustomFolderConfig(folderId: string): MessageFolderConfig {
+ 	const { selectedMailbox } = useSelectedMailbox();
+ 	const [folderName, setFolderName] = useState("Label");
+diff --git a/src/system/hooks/use-messages.ts b/src/system/hooks/use-messages.ts
+index b266ef74..4c008c78 100644
+--- a/src/system/hooks/use-messages.ts
++++ b/src/system/hooks/use-messages.ts
+@@ -189,6 +189,7 @@ function getRemovedMessageIds(
+ 	folder: MessageFolder,
+ 	folderId: string | null | undefined,
+ 	now: number,
++	labelId?: string | null,
+ ): Set<string> {
+ 	const affected = new Set(detail.messageIds ?? []);
+ 	const removed = new Set<string>();
+@@ -202,7 +203,7 @@ function getRemovedMessageIds(
+ 				removed.add(id);
+ 				continue;
+ 			}
+-			if (target && !messageMatchesFolder(target, folder, folderId, now)) removed.add(id);
++			if (target && !messageMatchesFolder(target, folder, folderId, now, labelId)) removed.add(id);
+ 		}
+ 	}
+ 	return removed;
+@@ -339,7 +340,7 @@ export function useMessages(
+ 		function patchRemovedState(event: Event) {
+ 			const detail = (event as CustomEvent<MessagesChangedDetail>).detail;
+ 			if (detail?.kind !== "removed" || !detail.messageIds?.length) return;
+-			const ids = getRemovedMessageIds(detail, listRef.current.messages, folder, folderId, Date.now());
++			const ids = getRemovedMessageIds(detail, listRef.current.messages, folder, folderId, Date.now(), filters?.labelId);
+ 			if (ids.size === 0) {
+ 				// The optimistic prune already removed the row; the committed state
+ 				// still has to update its tombstone for an exact rollback.

@@ -19,6 +19,7 @@ The fork is built on upstream's `main` as it was right after the `v0.6.5` releas
 | Streaming restore of a stored backup | `src/lib/backups/restore-stream.ts` | A stored backup is read as a stream; the restore plan and inserts are shared with a restore from a file |
 | AI spam signal (Cloudflare Clef) | `src/lib/spam/analyzers/ai.ts` | One more signal in the spam score, switched per account |
 | Pasted and dropped images in the composer | `src/components/compose/`, `fork/patches/plugin-app-email/inline-images.patch` | A draft can hold inline attachments |
+| Folder/label views span archived and imported mail | `src/lib/labels/`, `src/lib/import/`, `src/hooks/utils.ts`, `fork/patches/plugin-app-email/label-views.patch` | Label views, counts, and navigation include non-trash/non-spam/non-draft mail (including archived IMAP folders and legacy `folder_id` rows), and Settings → Import files custom folders as archived + labelled |
 | Two-step sign-in keeps a pending secret | `src/lib/auth/mfa.ts`, `src/lib/auth/totp.ts` | Enrolment reuses a stored, unconfirmed secret |
 | IMAP mail connector | `mailflare.config.json` | The connector is in the plugin list, so the build includes it |
 

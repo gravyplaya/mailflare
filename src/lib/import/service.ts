@@ -7,6 +7,7 @@ import { buildSnippet, parseRawMime } from "@/lib/email/parse";
 import { resolveThreadId } from "@/lib/email/threading";
 import { upsertContactFromAddress } from "@/lib/contacts/service";
 import { newId } from "@/lib/ids";
+import { applyFolderLabel } from "@/lib/labels/service";
 import { getImportMessagePlacement } from "./destination";
 import type { ImportDestination } from "./destination-types";
 import { applyImportHints, getImportMessageHints } from "./message-hints-utils";
@@ -63,7 +64,7 @@ async function importMessageToMailbox(
 	const providerMessageId = parsed.messageId ?? `import:${input.filename}:${input.raw.byteLength}`;
 
 	const [existing] = await db
-		.select({ id: messages.id, read: messages.read, starred: messages.starred })
+		.select({ id: messages.id, threadId: messages.threadId, read: messages.read, starred: messages.starred })
 		.from(messages)
 		.where(and(eq(messages.mailboxId, input.mailboxId), eq(messages.providerMessageId, providerMessageId)))
 		.limit(1);
@@ -73,6 +74,9 @@ async function importMessageToMailbox(
 		const starred = existing.starred || input.starred === true;
 		if (read !== existing.read || starred !== existing.starred) {
 			await db.update(messages).set({ read, starred }).where(eq(messages.id, existing.id));
+		}
+		if (input.destination.type === "folder") {
+			await applyFolderLabel(db, input.mailboxId, existing.threadId || existing.id, input.destination.folderId);
 		}
 		return false;
 	}
@@ -86,6 +90,12 @@ async function importMessageToMailbox(
 	const placement = getImportMessagePlacement(applyImportHints(input.destination, hints));
 	const read = input.read ?? hints.read ?? placement.direction === "outbound";
 	const starred = input.starred ?? hints.starred ?? false;
+	const threadId = await resolveThreadId(db, {
+		mailboxId: input.mailboxId,
+		messageId: parsed.messageId,
+		inReplyTo: parsed.inReplyTo,
+		references: parsed.references,
+	});
 
 	await db.insert(messages).values({
 		id: messageId,
@@ -107,12 +117,7 @@ async function importMessageToMailbox(
 		privateDraft: placement.status === "draft",
 		read,
 		starred,
-		threadId: await resolveThreadId(db, {
-			mailboxId: input.mailboxId,
-			messageId: parsed.messageId,
-			inReplyTo: parsed.inReplyTo,
-			references: parsed.references,
-		}),
+		threadId,
 		inReplyTo: parsed.inReplyTo,
 		references: parsed.references.length ? parsed.references.join(" ") : null,
 		createdAt,
@@ -126,6 +131,9 @@ async function importMessageToMailbox(
 	} catch (error) {
 		await deleteMessageWithObjects(env, db, messageId, rawR2Key);
 		throw error;
+	}
+	if (placement.labelId) {
+		await applyFolderLabel(db, input.mailboxId, threadId || messageId, placement.labelId);
 	}
 
 	// The contact is a by-product: the message is already stored, so a failed update must not discard it.

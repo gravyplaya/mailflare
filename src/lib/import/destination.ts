@@ -24,7 +24,8 @@ export function parseImportDestination(value: unknown): ImportDestination {
 
 export function getImportMessagePlacement(destination: ImportDestination): ImportMessagePlacement {
 	if (destination.type === "folder") {
-		return { direction: "inbound", status: "received", folderId: destination.folderId };
+		// Custom folders are conversation labels; archiving keeps imported folder mail out of the inbox.
+		return { direction: "inbound", status: "archived", folderId: null, labelId: destination.folderId };
 	}
 
 	if (destination.section === "sent") {

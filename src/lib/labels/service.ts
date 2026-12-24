@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { AppDatabase } from "@/db";
 import { conversationLabels, folders, messages } from "@/db/schema";
@@ -102,30 +102,29 @@ export async function labelsForRows(
 	return result;
 }
 
-/** Unread and total inbox messages carrying each label, for the sidebar badges. */
+/** Unread and total messages carrying each label across folders (excluding trash, spam and drafts), for the sidebar badges. */
 export async function countInboxLabels(db: AppDatabase, scope: SQL): Promise<Record<string, { total: number; unread: number }>> {
 	const counts: Record<string, { total: number; unread: number }> = {};
 	try {
 		// UNION drops a message matched both by its thread id and by its own id.
 		const pairs = labelledMessages(sql`${conversationLabels.folderId} AS label_id, ${messages.id} AS message_id`, undefined, sql`UNION`);
 		const rows = await db
-			.select({ folderId: sql<string>`labelled.label_id`, read: messages.read, total: count() })
+			.select({ folderId: sql<string>`labelled.label_id`, direction: messages.direction, read: messages.read, total: count() })
 			.from(sql`(${pairs}) AS labelled`)
 			.crossJoin(messages)
 			.where(and(
 				eq(messages.id, sql`labelled.message_id`),
 				scope,
-				eq(messages.direction, "inbound"),
-				eq(messages.status, "received"),
-				isNull(messages.folderId),
-				or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date())),
+				notInArray(messages.status, ["trash", "spam", "draft", "template"]),
+				// Rows whose legacy folder_id already matches this label are counted in buildMessageCounts.
+				or(isNull(messages.folderId), ne(messages.folderId, sql`labelled.label_id`)),
 			))
-			.groupBy(sql`labelled.label_id`, messages.read);
+			.groupBy(sql`labelled.label_id`, messages.direction, messages.read);
 		for (const row of rows) {
 			const entry = counts[row.folderId] ?? { total: 0, unread: 0 };
 			const weight = Number(row.total) || 0;
 			entry.total += weight;
-			if (!row.read) entry.unread += weight;
+			if (row.direction === "inbound" && !row.read) entry.unread += weight;
 			counts[row.folderId] = entry;
 		}
 	} catch (error) {

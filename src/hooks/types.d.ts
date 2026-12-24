@@ -98,7 +98,7 @@ export type MessageFilterOptions = {
 	offset?: number;
 	/** "thread" collapses each conversation to its newest matching message. */
 	group?: "thread";
-	/** Inbox conversations that carry this label. */
+	/** Conversations carrying this label across folders (excluding trash, spam and drafts). */
 	labelId?: string;
 };
 
