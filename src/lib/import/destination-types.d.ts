@@ -14,4 +14,5 @@ export type ImportMessagePlacement = {
 	direction: "inbound" | "outbound";
 	status: string;
 	folderId: string | null;
+	labelId?: string | null;
 };

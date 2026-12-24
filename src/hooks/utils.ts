@@ -41,39 +41,43 @@ export function getMessageQueryParams(
 	const params = new URLSearchParams();
 	params.set("timeZone", getUserTimeZone());
 
-	if (folder === "inbox") {
-		params.set("direction", "inbound");
-		params.set("status", "received");
-	}
-	if (folder === "promotions") {
-		params.set("direction", "inbound");
-		params.set("status", "received");
-		params.set("category", "promotions");
-	}
-	if (folder === "starred") params.set("starred", "true");
-	if (folder === "snoozed") params.set("snoozed", "true");
+	if (filters?.labelId) {
+		// Labels span folders (inbox, archived, sent, snoozed, promotions) rather than only inbox.
+		params.set("labelId", filters.labelId);
+	} else {
+		if (folder === "inbox") {
+			params.set("direction", "inbound");
+			params.set("status", "received");
+		}
+		if (folder === "promotions") {
+			params.set("direction", "inbound");
+			params.set("status", "received");
+			params.set("category", "promotions");
+		}
+		if (folder === "starred") params.set("starred", "true");
+		if (folder === "snoozed") params.set("snoozed", "true");
 
-	if (folder === "sent") {
-		params.set("direction", "outbound");
-		params.set("status", "sent");
-	}
+		if (folder === "sent") {
+			params.set("direction", "outbound");
+			params.set("status", "sent");
+		}
 
-	if (folder === "scheduled") {
-		params.set("direction", "outbound");
-		params.set("scheduled", "true");
-	}
+		if (folder === "scheduled") {
+			params.set("direction", "outbound");
+			params.set("scheduled", "true");
+		}
 
-	if (folder === "drafts") {
-		params.set("direction", "outbound");
-		params.set("status", "draft");
-	}
+		if (folder === "drafts") {
+			params.set("direction", "outbound");
+			params.set("status", "draft");
+		}
 
-	if (folder === "archived" || folder === "trash" || folder === "spam") {
-		params.set("status", folder);
-	}
+		if (folder === "archived" || folder === "trash" || folder === "spam") {
+			params.set("status", folder);
+		}
 
-	if (folderId) params.set("folderId", folderId);
-	if (filters?.labelId) params.set("labelId", filters.labelId);
+		if (folderId) params.set("folderId", folderId);
+	}
 	if (mailboxId) params.set("mailboxId", mailboxId);
 	const searchFilters = filters?.query ? parseMessageSearchQuery(filters.query) : null;
 	const parsedFilters = searchFilters

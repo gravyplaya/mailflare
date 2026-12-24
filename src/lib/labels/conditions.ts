@@ -1,4 +1,4 @@
-import { inArray, sql } from "drizzle-orm";
+import { eq, inArray, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { conversationLabels, folders, messages } from "@/db/schema";
 
@@ -19,8 +19,17 @@ export function labelledMessages(columns: SQL, labelFilter?: SQL, union: SQL = s
 
 const conversationHasLabel = (labelFilter: SQL): SQL => inArray(messages.id, sql`(${labelledMessages(sql`${messages.id}`, labelFilter)})`);
 
-export const hasLabelId = (labelId: string) => conversationHasLabel(sql`${conversationLabels.folderId} = ${labelId}`);
+/** Matches conversations carrying `labelId`, plus legacy/imported rows that still carry `messages.folder_id`. */
+export const hasLabelId = (labelId: string) => or(
+	conversationHasLabel(sql`${conversationLabels.folderId} = ${labelId}`),
+	eq(messages.folderId, labelId),
+)!;
 
 /** `label:name` in search: names match without regard to case. */
-export const hasLabelNamed = (name: string) =>
-	conversationHasLabel(sql`${conversationLabels.folderId} IN (SELECT ${folders.id} FROM ${folders} WHERE lower(${folders.name}) = ${name.toLowerCase()})`);
+export const hasLabelNamed = (name: string) => {
+	const matchingFolders = sql`SELECT ${folders.id} FROM ${folders} WHERE lower(${folders.name}) = ${name.toLowerCase()}`;
+	return or(
+		conversationHasLabel(sql`${conversationLabels.folderId} IN (${matchingFolders})`),
+		inArray(messages.folderId, sql`(${matchingFolders})`),
+	)!;
+};

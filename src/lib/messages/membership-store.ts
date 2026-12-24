@@ -307,7 +307,7 @@ export function getRestoredRowsForList(key: string, now = Date.now(), offset?: n
 
 function filterPendingRow(
 	row: Message,
-	context: { folder: Parameters<typeof messageMatchesFolder>[1]; folderId?: string | null } | null,
+	context: { folder: Parameters<typeof messageMatchesFolder>[1]; folderId?: string | null; labelId?: string | null } | null,
 	now: number,
 ): Message | null {
 	if (!context) return row;
@@ -315,12 +315,12 @@ function filterPendingRow(
 	if (!members?.length) {
 		const patch = getVisibleMembership(row.id);
 		if (Object.keys(patch).length === 0) return row;
-		return messageMatchesFolder({ ...membershipFieldsOf(row), ...patch }, context.folder, context.folderId, now) ? row : null;
+		return messageMatchesFolder({ ...membershipFieldsOf(row), ...patch }, context.folder, context.folderId, now, context.labelId) ? row : null;
 	}
 	const remaining = members.filter((id) => {
 		const patch = getVisibleMembership(id);
 		if (Object.keys(patch).length === 0) return true;
-		return messageMatchesFolder({ ...membershipFieldsOf(row), ...patch }, context.folder, context.folderId, now);
+		return messageMatchesFolder({ ...membershipFieldsOf(row), ...patch }, context.folder, context.folderId, now, context.labelId);
 	});
 	if (remaining.length === members.length) return row;
 	if (remaining.length === 0) return null;

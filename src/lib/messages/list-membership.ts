@@ -25,7 +25,15 @@ export function messageMatchesFolder(
 	folder: MessageFolder,
 	folderId?: string | null,
 	now = Date.now(),
+	labelId?: string | null,
 ): boolean {
+	if (labelId) {
+		// Labels span folders (inbox, archived, sent, snoozed, promotions) except trash, spam and drafts.
+		return state.status !== "trash"
+			&& state.status !== "spam"
+			&& state.status !== "draft"
+			&& state.status !== "template";
+	}
 	if (folderId) {
 		// A custom folder query keeps status=received but skips the inbox
 		// folder/snooze branch, so snoozed messages stay in the folder.
@@ -63,8 +71,10 @@ export function messageMatchesFolder(
  */
 export function getListMembershipContext(
 	params: URLSearchParams | string,
-): { folder: MessageFolder; folderId?: string | null } | null {
+): { folder: MessageFolder; folderId?: string | null; labelId?: string | null } | null {
 	const search = typeof params === "string" ? new URLSearchParams(params) : params;
+	const labelId = search.get("labelId");
+	if (labelId) return { folder: "inbox", labelId };
 	const folderId = search.get("folderId");
 	if (folderId) return { folder: "inbox", folderId };
 	if (search.get("starred") === "true") return { folder: "starred" };

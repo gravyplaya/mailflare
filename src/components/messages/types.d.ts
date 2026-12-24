@@ -13,7 +13,7 @@ export type MessageFolderConfig = {
 	emptyTextKey?: TranslationKey;
 	hrefPrefix: string;
 	folderId?: string;
-	/** When set, the list is the inbox filtered to conversations carrying this label. */
+	/** When set, the list shows conversations carrying this label across folders (excluding trash, spam and drafts). */
 	labelId?: string;
 	icon: LucideIcon;
 	headerIcons?: LucideIcon[];
