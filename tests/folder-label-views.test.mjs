@@ -28,7 +28,7 @@ await build({
 			export { GET as getCounts } from "./packages/plugin-app-email/src/routes/messages/counts/route.ts";
 			export { getMessageQueryParams } from "./src/hooks/utils.ts";
 			export { getListMembershipContext, messageMatchesFolder } from "./src/lib/messages/list-membership.ts";
-			export { applyFolderLabel } from "./src/lib/labels/service.ts";
+			export { applyFolderLabel, setConversationLabel } from "./src/lib/labels/service.ts";
 			export { getDb } from "./src/db/index.ts";
 		`,
 		resolveDir: root,
@@ -54,6 +54,7 @@ await build({
 await build({
 	entryPoints: {
 		importService: join(root, "src/lib/import/service.ts"),
+		jmapProcessor: join(root, "packages/plugin-app-email/src/jmap/processor.ts"),
 		database: join(root, "server/runtime/sqlite-database.ts"),
 		migrate: join(root, "server/runtime/migrate.ts"),
 	},
@@ -64,12 +65,14 @@ await build({
 	format: "esm",
 	target: "node22",
 	tsconfig: join(root, "tsconfig.json"),
-	external: ["better-sqlite3", "drizzle-orm", "drizzle-orm/*", "postal-mime"],
+	alias: { "next/headers": "next/headers.js", "next/server": "next/server.js", "cloudflare:workers": "./server/runtime/cloudflare-workers.ts" },
+	external: ["better-sqlite3", "drizzle-orm", "drizzle-orm/*", "postal-mime", "next/headers.js", "next/server.js"],
 	logLevel: "silent",
 });
 
 const app = await import(pathToFileURL(join(outDir, "bundle.mjs")).href);
 const { importMessagesToMailbox } = await import(pathToFileURL(join(outDir, "importService.mjs")).href);
+const { processRequest } = await import(pathToFileURL(join(outDir, "jmapProcessor.mjs")).href);
 const { SqliteDatabase } = await import(pathToFileURL(join(outDir, "database.mjs")).href);
 const { applyMigrations } = await import(pathToFileURL(join(outDir, "migrate.mjs")).href);
 
@@ -251,4 +254,90 @@ test("client query params and optimistic list membership match cross-folder labe
 	assert.equal(app.messageMatchesFolder({ ...base, status: "trash" }, "inbox", null, now, "fld_work"), false);
 	assert.equal(app.messageMatchesFolder({ ...base, status: "spam" }, "inbox", null, now, "fld_work"), false);
 	assert.equal(app.messageMatchesFolder({ ...base, status: "draft" }, "inbox", null, now, "fld_work"), false);
+});
+
+test("JMAP Mailbox/get, Email/query, Email/get and Email/changes include conversation_labels across archived and inbox mail", async (t) => {
+	const { env, addMessage, label, now } = await createFixture(t);
+	const db = app.getDb(env);
+	const jmapCtx = () => ({
+		env,
+		db,
+		auth: { userId: "u1", email: "u1@example.com", scopes: ["jmap"], mailboxIds: null, user: { id: "u1", email: "u1@example.com", role: "admin" } },
+		accountId: "u1",
+		origin: "http://test",
+		createdIds: {},
+	});
+	const jmapCall = async (methodCalls) => {
+		const res = await processRequest(jmapCtx(), {
+			using: ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+			methodCalls,
+		});
+		return res.methodResponses;
+	};
+
+	addMessage("m_archived", { status: "archived", read: false, createdAt: now + 10 });
+	await label("fld_work", "thr_m_archived");
+	await label("fld_receipts", "thr_m_archived");
+
+	addMessage("m_inbox", { status: "received", read: true, createdAt: now + 9 });
+	await label("fld_work", "thr_m_inbox");
+
+	addMessage("m_unfiled", { status: "received", read: false, createdAt: now + 8 });
+
+	addMessage("m_legacy", { status: "received", read: false, folderId: "fld_work", createdAt: now + 7 });
+
+	// Both legacy folder_id and conversation_labels: must not double-count.
+	addMessage("m_both", { status: "archived", read: false, folderId: "fld_work", createdAt: now + 6 });
+	await label("fld_work", "thr_m_both");
+
+	// Excluded statuses even when carrying the label.
+	addMessage("m_trash", { status: "trash", read: false, createdAt: now + 5 });
+	await label("fld_work", "thr_m_trash");
+
+	const workRef = "mb1~f~fld_work";
+	const receiptsRef = "mb1~f~fld_receipts";
+
+	// Mailbox/get counts include labelled archived + inbox + legacy rows without double counting or trash.
+	const [[, mbGet]] = await jmapCall([["Mailbox/get", { accountId: "u1", ids: null }, "m"]]);
+	const workBox = mbGet.list.find((m) => m.id === workRef);
+	const receiptsBox = mbGet.list.find((m) => m.id === receiptsRef);
+	assert.equal(workBox.totalEmails, 4);
+	assert.equal(workBox.unreadEmails, 3);
+	assert.equal(receiptsBox.totalEmails, 1);
+	assert.equal(receiptsBox.unreadEmails, 1);
+
+	// Email/query inMailbox custom folder returns labelled archived, inbox, and legacy rows.
+	const [[, inWork], [, notInWork], [, otherThanWork]] = await jmapCall([
+		["Email/query", { accountId: "u1", filter: { inMailbox: workRef }, sort: [{ property: "receivedAt", isAscending: false }], calculateTotal: true }, "q1"],
+		["Email/query", { accountId: "u1", filter: { operator: "NOT", conditions: [{ inMailbox: workRef }] } }, "q2"],
+		["Email/query", { accountId: "u1", filter: { inMailboxOtherThan: [workRef] } }, "q3"],
+	]);
+	assert.deepEqual(inWork.ids, ["m_archived", "m_inbox", "m_legacy", "m_both"]);
+	assert.equal(inWork.total, 4);
+	assert.deepEqual(notInWork.ids.sort(), ["m_trash", "m_unfiled"]);
+	assert.deepEqual(otherThanWork.ids.sort(), ["m_trash", "m_unfiled"]);
+
+	// Email/get returns both the system role mailbox and all applied custom folder labels.
+	const [[, emailGetRes]] = await jmapCall([
+		["Email/get", { accountId: "u1", ids: ["m_archived", "m_inbox", "m_trash"], properties: ["id", "mailboxIds"] }, "g"],
+	]);
+	const byId = new Map(emailGetRes.list.map((e) => [e.id, e.mailboxIds]));
+	assert.deepEqual(byId.get("m_archived"), { "mb1~archive": true, [workRef]: true, [receiptsRef]: true });
+	assert.deepEqual(byId.get("m_inbox"), { "mb1~inbox": true, [workRef]: true });
+	assert.deepEqual(byId.get("m_trash"), { "mb1~trash": true });
+
+	// Removing a label advances JMAP state, reports the message in Email/changes, and updates counts & query results.
+	const beforeState = emailGetRes.state;
+	const ok = await app.setConversationLabel(db, { mailboxId: "mb1", threadKey: "thr_m_inbox", threadKeys: ["thr_m_inbox", "m_inbox"] }, "fld_work", false);
+	assert.equal(ok, true);
+
+	const [[, changesRes], [, mbAfter], [, inWorkAfter]] = await jmapCall([
+		["Email/changes", { accountId: "u1", sinceState: beforeState }, "c"],
+		["Mailbox/get", { accountId: "u1", ids: [workRef] }, "m2"],
+		["Email/query", { accountId: "u1", filter: { inMailbox: workRef } }, "q4"],
+	]);
+	assert.notEqual(changesRes.newState, beforeState);
+	assert.deepEqual(changesRes.updated, ["m_inbox"]);
+	assert.equal(mbAfter.list[0].totalEmails, 3);
+	assert.deepEqual(inWorkAfter.ids, ["m_archived", "m_legacy", "m_both"]);
 });

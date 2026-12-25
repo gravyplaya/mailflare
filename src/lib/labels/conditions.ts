@@ -1,4 +1,4 @@
-import { eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { conversationLabels, folders, messages } from "@/db/schema";
 
@@ -19,10 +19,14 @@ export function labelledMessages(columns: SQL, labelFilter?: SQL, union: SQL = s
 
 const conversationHasLabel = (labelFilter: SQL): SQL => inArray(messages.id, sql`(${labelledMessages(sql`${messages.id}`, labelFilter)})`);
 
-/** Matches conversations carrying `labelId`, plus legacy/imported rows that still carry `messages.folder_id`. */
+/**
+ * Matches conversations carrying `labelId`, plus legacy/imported rows that still carry `messages.folder_id`.
+ * `isNotNull` keeps the predicate strictly boolean (never NULL) when `folder_id` is NULL, so negated
+ * filters such as JMAP `inMailboxOtherThan` / `NOT inMailbox` still match unfiled rows.
+ */
 export const hasLabelId = (labelId: string) => or(
 	conversationHasLabel(sql`${conversationLabels.folderId} = ${labelId}`),
-	eq(messages.folderId, labelId),
+	and(isNotNull(messages.folderId), eq(messages.folderId, labelId)),
 )!;
 
 /** `label:name` in search: names match without regard to case. */
@@ -30,6 +34,6 @@ export const hasLabelNamed = (name: string) => {
 	const matchingFolders = sql`SELECT ${folders.id} FROM ${folders} WHERE lower(${folders.name}) = ${name.toLowerCase()}`;
 	return or(
 		conversationHasLabel(sql`${conversationLabels.folderId} IN (${matchingFolders})`),
-		inArray(messages.folderId, sql`(${matchingFolders})`),
+		and(isNotNull(messages.folderId), inArray(messages.folderId, sql`(${matchingFolders})`)),
 	)!;
 };

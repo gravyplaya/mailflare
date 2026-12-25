@@ -226,3 +226,208 @@ index b266ef74..4c008c78 100644
  			if (ids.size === 0) {
  				// The optimistic prune already removed the row; the committed state
  				// still has to update its tombstone for an exact rollback.
+diff --git a/src/jmap/email-query.ts b/src/jmap/email-query.ts
+index da6eac80..746f08e9 100644
+--- a/src/jmap/email-query.ts
++++ b/src/jmap/email-query.ts
+@@ -1,7 +1,8 @@
+-import { aliasedTable, and, asc, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, not, or, sql } from "drizzle-orm";
++import { aliasedTable, and, asc, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, not, notInArray, or, sql } from "drizzle-orm";
+ import type { SQL } from "drizzle-orm";
+ import { mailboxPromotionSettings, messageAttachments, messages } from "@mailflare/plugin-sdk/host/db/schema";
+ import { concatText, containsLike, escapeLike, insensitiveLike as like, matchEverything, matchNothing } from "@mailflare/plugin-sdk/host/db/sql";
++import { hasLabelId } from "@mailflare/plugin-sdk/host/lib/labels/conditions";
+ import { KEYWORD_DRAFT, KEYWORD_FLAGGED, KEYWORD_PROMOTION, KEYWORD_SEEN } from "./constants";
+ import { invalidArguments, unsupportedFilter } from "./errors";
+ import { normalizeMessageId } from "@mailflare/plugin-sdk/host/lib/email/threading";
+@@ -12,9 +13,9 @@ import type { Comparator, Filter, FilterCondition, MailboxRef } from "./types";
+ export function mailboxRefCondition(ref: MailboxRef): SQL {
+ 	const base = eq(messages.mailboxId, ref.mailboxId);
+ 	if (ref.kind === "account") return base;
+-	// isNotNull keeps the predicate false rather than NULL for unfiled rows, so a
+-	// negated folder condition (inMailboxOtherThan, NOT) still matches them.
+-	if (ref.kind === "folder") return and(base, isNotNull(messages.folderId), eq(messages.folderId, ref.folderId))!;
++	// Custom folders match both conversation_labels and legacy folder_id rows (excluding trash, spam and drafts).
++	// hasLabelId keeps the folder_id branch strictly boolean so negated folder filters (inMailboxOtherThan, NOT) match unfiled rows.
++	if (ref.kind === "folder") return and(base, hasLabelId(ref.folderId), notInArray(messages.status, ["trash", "spam", "draft", "template"]))!;
+ 	const status = roleToStatus(ref.role);
+ 	if (ref.role === "inbox") return and(base, eq(messages.status, status), isNull(messages.folderId))!;
+ 	if (ref.role === "sent") return and(base, inArray(messages.status, ["sent", "queued", "failed"]), isNull(messages.folderId))!;
+diff --git a/src/jmap/mailboxes.ts b/src/jmap/mailboxes.ts
+index e41548ab..cf8cfd24 100644
+--- a/src/jmap/mailboxes.ts
++++ b/src/jmap/mailboxes.ts
+@@ -3,6 +3,7 @@ import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
+ import { mailboxChangesSince } from "./changes";
+ import { folders, messages } from "@mailflare/plugin-sdk/host/db/schema";
+ import { draftsVisibleTo } from "@mailflare/plugin-sdk/host/lib/email/draft-access";
++import { countInboxLabels } from "@mailflare/plugin-sdk/host/lib/labels/service";
+ import { newId } from "@mailflare/plugin-sdk/host/lib/ids";
+ import { JmapError } from "./errors";
+ import { decodeMailboxRef, encodeMailboxRef, roleToStatus, SYSTEM_ROLES } from "./ids";
+@@ -23,19 +24,30 @@ const ROLE_ORDER: Record<SystemRole, number> = { inbox: 1, drafts: 2, sent: 3, a
+ 
+ type Counts = { total: number; unread: number };
+ 
++const NON_LABEL_STATUSES = new Set(["trash", "spam", "draft", "template"]);
++
+ /**
+  * Per-mailbox tallies in one pass: rows grouped by (mailbox, status, folder)
+- * are folded into the JMAP Mailbox each combination belongs to.
++ * are folded into the JMAP Mailbox each combination belongs to, plus `conversation_labels` counts.
+  */
+-async function loadCounts(ctx: JmapContext, mailboxIds: string[]): Promise<ReadonlyMap<string, Counts>> {
++async function loadCounts(
++	ctx: JmapContext,
++	mailboxIds: string[],
++	foldersByMailbox: Map<string, Array<{ id: string; name: string }>>,
++): Promise<ReadonlyMap<string, Counts>> {
+ 	// The grouped scan reads every message of the mailboxes, and clients ask for it on every poll.
+ 	// Cached as entries: the stored layer keeps JSON.
+-	return new Map(await cachedForState(ctx, `mailbox-counts\n${[...mailboxIds].sort().join(",")}`, async () => [...(await scanCounts(ctx, mailboxIds))]));
++	return new Map(await cachedForState(ctx, `mailbox-counts:v2\n${[...mailboxIds].sort().join(",")}`, async () => [...(await scanCounts(ctx, mailboxIds, foldersByMailbox))]));
+ }
+ 
+-async function scanCounts(ctx: JmapContext, mailboxIds: string[]): Promise<Map<string, Counts>> {
++async function scanCounts(
++	ctx: JmapContext,
++	mailboxIds: string[],
++	foldersByMailbox: Map<string, Array<{ id: string; name: string }>>,
++): Promise<Map<string, Counts>> {
+ 	const result = new Map<string, Counts>();
+ 	if (mailboxIds.length === 0) return result;
++	const scope = and(inArray(messages.mailboxId, mailboxIds), draftsVisibleTo(ctx.auth.userId))!;
+ 	const rows = await ctx.db
+ 		.select({
+ 			mailboxId: messages.mailboxId,
+@@ -45,7 +57,7 @@ async function scanCounts(ctx: JmapContext, mailboxIds: string[]): Promise<Map<s
+ 			unread: sql<number>`sum(case when not ${messages.read} and ${messages.direction} = 'inbound' then 1 else 0 end)`,
+ 		})
+ 		.from(messages)
+-		.where(and(inArray(messages.mailboxId, mailboxIds), draftsVisibleTo(ctx.auth.userId)))
++		.where(scope)
+ 		.groupBy(messages.mailboxId, messages.status, messages.folderId);
+ 
+ 	const add = (key: string, row: { total: number; unread: number }) => {
+@@ -55,13 +67,24 @@ async function scanCounts(ctx: JmapContext, mailboxIds: string[]): Promise<Map<s
+ 	for (const row of rows) {
+ 		if (!row.mailboxId) continue;
+ 		add(encodeMailboxRef({ kind: "account", mailboxId: row.mailboxId }), row);
+-		if (row.folderId) {
++		if (row.folderId && !NON_LABEL_STATUSES.has(row.status)) {
+ 			add(encodeMailboxRef({ kind: "folder", mailboxId: row.mailboxId, folderId: row.folderId }), row);
+ 			continue;
+ 		}
+ 		const role = statusRole(row.status);
+ 		if (role) add(encodeMailboxRef({ kind: "role", mailboxId: row.mailboxId, role }), row);
+ 	}
++	const folderToMailbox = new Map<string, string>();
++	for (const [mailboxId, list] of foldersByMailbox) {
++		for (const folder of list) folderToMailbox.set(folder.id, mailboxId);
++	}
++	if (folderToMailbox.size > 0) {
++		const labelCounts = await countInboxLabels(ctx.db, scope);
++		for (const [folderId, entry] of Object.entries(labelCounts)) {
++			const mailboxId = folderToMailbox.get(folderId);
++			if (mailboxId) add(encodeMailboxRef({ kind: "folder", mailboxId, folderId }), entry);
++		}
++	}
+ 	return result;
+ }
+ 
+@@ -91,7 +114,8 @@ function rights(mailbox: AccessibleMailbox, system: boolean) {
+ export async function buildAllMailboxes(ctx: JmapContext) {
+ 	const accessible = await listJmapMailboxes(ctx);
+ 	const ids = accessible.map((row) => row.id);
+-	const [foldersByMailbox, counts] = await Promise.all([listFoldersByMailbox(ctx, ids), loadCounts(ctx, ids)]);
++	const foldersByMailbox = await listFoldersByMailbox(ctx, ids);
++	const counts = await loadCounts(ctx, ids, foldersByMailbox);
+ 	const list: Array<Record<string, unknown>> = [];
+ 	let sortBase = 0;
+ 
+diff --git a/src/jmap/email-objects.ts b/src/jmap/email-objects.ts
+index d23448a6..aca29475 100644
+--- a/src/jmap/email-objects.ts
++++ b/src/jmap/email-objects.ts
+@@ -19,11 +19,24 @@ export function toAddressObjects(value: string | null | undefined): EmailAddress
+ 	});
+ }
+ 
+-export function mailboxIdsFor(row: MessageRow): Record<string, boolean> {
++const NON_LABEL_STATUSES = new Set(["trash", "spam", "draft", "template"]);
++
++export function mailboxIdsFor(row: MessageRow, labelIds?: readonly string[]): Record<string, boolean> {
+ 	if (!row.mailboxId) return {};
+-	if (row.folderId) return { [encodeMailboxRef({ kind: "folder", mailboxId: row.mailboxId, folderId: row.folderId })]: true };
+-	const role = statusToRole(row.status);
+-	return role ? { [encodeMailboxRef({ kind: "role", mailboxId: row.mailboxId, role })]: true } : {};
++	const ids: Record<string, boolean> = {};
++	const excludeLabels = NON_LABEL_STATUSES.has(row.status);
++	if (row.folderId && !excludeLabels) {
++		ids[encodeMailboxRef({ kind: "folder", mailboxId: row.mailboxId, folderId: row.folderId })] = true;
++	} else {
++		const role = statusToRole(row.status);
++		if (role) ids[encodeMailboxRef({ kind: "role", mailboxId: row.mailboxId, role })] = true;
++	}
++	if (!excludeLabels && labelIds) {
++		for (const labelId of labelIds) {
++			ids[encodeMailboxRef({ kind: "folder", mailboxId: row.mailboxId, folderId: labelId })] = true;
++		}
++	}
++	return ids;
+ }
+ 
+ /** `$promotion` appears only where the mailbox's Promotions mode is not off; `modes` is `loadPromotionModes` for the rows' mailboxes. */
+@@ -70,7 +83,7 @@ function attachmentPart(attachment: AttachmentRow): EmailBodyPart {
+  * text and HTML Mailflare keeps; attachments become parts with blob ids the
+  * download endpoint understands. Property filtering happens in the caller.
+  */
+-export function buildEmailObject(row: MessageRow, attachments: AttachmentRow[], options: { fetchBodies: boolean; maxBodyValueBytes: number; promotionModes?: ReadonlyMap<string, PromotionMode> }) {
++export function buildEmailObject(row: MessageRow, attachments: AttachmentRow[], options: { fetchBodies: boolean; maxBodyValueBytes: number; promotionModes?: ReadonlyMap<string, PromotionMode>; labelIds?: readonly string[] }) {
+ 	const text = row.textBody ?? "";
+ 	const html = row.htmlBody ?? "";
+ 	const textSize = new TextEncoder().encode(text).length;
+@@ -113,7 +126,7 @@ export function buildEmailObject(row: MessageRow, attachments: AttachmentRow[],
+ 		id: row.id,
+ 		blobId: messageBlobId(row.id),
+ 		threadId: threadIdFor(row),
+-		mailboxIds: mailboxIdsFor(row),
++		mailboxIds: mailboxIdsFor(row, options.labelIds),
+ 		keywords: keywordsFor(row, options.promotionModes),
+ 		size,
+ 		receivedAt: sentAt,
+diff --git a/src/jmap/emails.ts b/src/jmap/emails.ts
+index f83e887f..5debcb47 100644
+--- a/src/jmap/emails.ts
++++ b/src/jmap/emails.ts
+@@ -21,6 +21,7 @@ import { filterToSql, mailboxRefCondition, sortToSql, tieBreakToSql } from "./em
+ import { getEmailState } from "./state";
+ import { cachedForState } from "./state-cache";
+ import { loadPromotionModes } from "@mailflare/plugin-sdk/host/lib/promotions/settings";
++import { labelsForRows } from "@mailflare/plugin-sdk/host/lib/labels/service";
+ import { listAccessibleMailboxIdSet, listJmapMailboxes } from "./access";
+ import { deleteUpload, openUpload, readUpload, storeRawDraftMime } from "./blobs";
+ import type { Comparator, EmailAddressObject, Filter, JmapContext, JmapMethodHandler, JmapSetError, MailboxRef } from "./types";
+@@ -131,10 +132,12 @@ export const emailGet: JmapMethodHandler = async (ctx, args) => {
+ 	const rows = await loadMessages(ctx, ids);
+ 	const attachments = await loadAttachmentsByMessage(ctx, rows.map((row) => row.id));
+ 	const promotionModes = await promotionModesOf(ctx, rows);
++	const labels = rows.length > 0 && (!properties || properties.includes("mailboxIds")) ? await labelsForRows(ctx.db, rows) : undefined;
+ 	const found = new Set<string>();
+ 	const list = rows.map((row) => {
+ 		found.add(row.id);
+-		const full = buildEmailObject(row, attachments.get(row.id) ?? [], { fetchBodies, maxBodyValueBytes, promotionModes });
++		const labelIds = labels?.get(row.id)?.map((label) => label.id);
++		const full = buildEmailObject(row, attachments.get(row.id) ?? [], { fetchBodies, maxBodyValueBytes, promotionModes, labelIds });
+ 		if (!properties) return full;
+ 		const picked: Record<string, unknown> = { id: row.id };
+ 		for (const key of properties) {
+@@ -169,7 +172,7 @@ export const emailQuery: JmapMethodHandler = async (ctx, args) => {
+ 	// The answer follows from the stored messages alone, so it is kept for as long as the state stands still
+ 	// (state-cache.ts). `hasAttachment` reads another table, whose rows arrive after the message's own change.
+ 	const cacheKey = cacheableQuery(args) ? JSON.stringify([args.filter ?? null, args.sort ?? null, collapse]) : null;
+-	const cached = <T>(part: string, load: () => Promise<T>) => (cacheKey ? cachedForState(ctx, `email-query:v2\n${part}\n${cacheKey}`, load) : load());
++	const cached = <T>(part: string, load: () => Promise<T>) => (cacheKey ? cachedForState(ctx, `email-query:v3\n${part}\n${cacheKey}`, load) : load());
+ 	const countTotal = () =>
+ 		cached("total", async () => {
+ 			const [row] = await ctx.db.select({ n: collapse ? countDistinct(threadKey) : count() }).from(messages).where(where);
