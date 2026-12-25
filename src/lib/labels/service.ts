@@ -1,7 +1,7 @@
 import { and, asc, count, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { AppDatabase } from "@/db";
-import { conversationLabels, folders, messages } from "@/db/schema";
+import { conversationLabels, folders, jmapChanges, messages } from "@/db/schema";
 import { isMissingTableError } from "@/lib/database-errors";
 import { newId } from "@/lib/ids";
 import { selectInBatches } from "@/lib/db-params";
@@ -10,6 +10,42 @@ import type { NoteConversation } from "@/lib/notes/types";
 import type { LabelChip } from "./types";
 
 const chipColumns = { id: folders.id, name: folders.name, color: folders.color };
+
+/**
+ * Records an `updated` JMAP change for every message of a conversation whose labels changed so
+ * JMAP states, `Email/changes` delta sync, and `jmap_query_cache` stay in sync with `conversation_labels`.
+ */
+async function logConversationLabelChange(db: AppDatabase, mailboxId: string, threadKeys: readonly string[]): Promise<void> {
+	if (threadKeys.length === 0) return;
+	const uniqueKeys = [...new Set(threadKeys)];
+	try {
+		const seen = new Map<string, string | null>();
+		// Each key binds twice (messages.id and messages.thread_id), so 40 keys stays under D1's 100-parameter limit.
+		for (let offset = 0; offset < uniqueKeys.length; offset += 40) {
+			const batch = uniqueKeys.slice(offset, offset + 40);
+			const affected = await db
+				.select({ id: messages.id, threadId: messages.threadId })
+				.from(messages)
+				.where(and(eq(messages.mailboxId, mailboxId), or(inArray(messages.id, batch), inArray(messages.threadId, batch))));
+			for (const row of affected) seen.set(row.id, row.threadId);
+		}
+		const entries = [...seen.entries()];
+		// 5 bound parameters per row: 15 rows stays comfortably under D1's 100-parameter limit.
+		for (let offset = 0; offset < entries.length; offset += 15) {
+			const batch = entries.slice(offset, offset + 15);
+			await db.insert(jmapChanges).values(batch.map(([id, threadId]) => ({
+				mailboxId,
+				objectType: "email" as const,
+				objectId: id,
+				threadId: threadId ?? id,
+				change: "updated" as const,
+			})));
+		}
+	} catch (error) {
+		if (isMissingTableError(error)) return;
+		throw error;
+	}
+}
 
 /** The labels on one conversation, by name. */
 export function listConversationLabels(db: AppDatabase, conversation: NoteConversation): Promise<LabelChip[]> {
@@ -34,16 +70,20 @@ export async function setConversationLabel(db: AppDatabase, conversation: NoteCo
 		.limit(1);
 	if (!label || label.mailboxId !== conversation.mailboxId) return false;
 	const onConversation = and(eq(conversationLabels.folderId, labelId), inArray(conversationLabels.threadKey, conversation.threadKeys));
+	const [existing] = await db.select({ id: conversationLabels.id }).from(conversationLabels).where(onConversation).limit(1);
 	if (!applied) {
-		await db.delete(conversationLabels).where(onConversation);
+		if (existing) {
+			await db.delete(conversationLabels).where(onConversation);
+			await logConversationLabelChange(db, conversation.mailboxId, conversation.threadKeys);
+		}
 		return true;
 	}
-	const [existing] = await db.select({ id: conversationLabels.id }).from(conversationLabels).where(onConversation).limit(1);
 	if (!existing) {
 		await db
 			.insert(conversationLabels)
 			.values({ id: newId("clbl"), folderId: labelId, mailboxId: conversation.mailboxId, threadKey: conversation.threadKey, createdAt: new Date() })
 			.onConflictDoNothing();
+		await logConversationLabelChange(db, conversation.mailboxId, conversation.threadKeys);
 	}
 	return true;
 }
@@ -54,10 +94,17 @@ export async function setConversationLabel(db: AppDatabase, conversation: NoteCo
  */
 export async function applyFolderLabel(db: AppDatabase, mailboxId: string, threadKey: string, folderId: string): Promise<void> {
 	try {
+		const [existing] = await db
+			.select({ id: conversationLabels.id })
+			.from(conversationLabels)
+			.where(and(eq(conversationLabels.folderId, folderId), eq(conversationLabels.mailboxId, mailboxId), eq(conversationLabels.threadKey, threadKey)))
+			.limit(1);
+		if (existing) return;
 		await db
 			.insert(conversationLabels)
 			.values({ id: newId("clbl"), folderId, mailboxId, threadKey, createdAt: new Date() })
 			.onConflictDoNothing();
+		await logConversationLabelChange(db, mailboxId, [threadKey]);
 	} catch (error) {
 		if (isMissingTableError(error)) return;
 		throw error;
